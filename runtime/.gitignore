@@ -1,2 +1,8 @@
 node_modules/
 .python-local/
+
+# Local regression tests
+test.cjs
+test.mjs
+*-test.cjs
+*-test.mjs
