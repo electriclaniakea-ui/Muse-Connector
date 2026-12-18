@@ -1,0 +1,35 @@
+# Local settings, logs and generated packages
+node_modules/
+.python-local/
+.env
+.env.*
+*.log
+gateway/logs/
+gateway/*.txt
+gateway/acl-policy.json
+Muse-Inbox/
+Muse-Output/
+muse-cloud/
+muse-connection-test.txt
+token.sha256
+projects.json
+__pycache__/
+# Private development notes and local packaging helper
+/DIRECT-CONNECTION-NOTES.md
+/HANDOVER.md
+/AUDIT-AND-NEXT.md
+/gateway/README.md
+/evaluation/
+/docs/build-muse-setup.cjs
+/docs/muse-intro.md
+/AGENTS.md
+/gateway/verify-acl.ps1
+/opencode-remote-control-flow.pdf
+/CAPABILITY-RESEARCH.md
+*.pem
+*.key
+*.pfx
+*.p12
+*.sqlite*
+*.bak
+*.tmp

@@ -1,0 +1,53 @@
+const assert=require('node:assert/strict');
+module.exports=async (execute,countSkills)=>{
+  const ui=expr=>execute(expr).catch(e=>{throw Error(expr+' '+e.message)});
+  const wait=async expr=>{
+    for(let i=0;i<100;i++){
+      if(await ui(expr))return;
+      await new Promise(r=>setTimeout(r,50));
+    }
+    throw Error(expr+' : '+await ui('libMessage.textContent'));
+  };
+  await wait('document.getElementById("state").classList.contains("active")');
+  await ui('add.click()');
+  await wait('!libraryPage.hidden&&projectName.offsetHeight>0&&overview.hidden');
+  await ui('projectName.value="测试项目";pickFolders.click()');
+  await wait('folderList.children.length===1');
+  assert.equal(await ui('folderList.querySelectorAll("button").length'),1);
+  await ui('folderList.querySelector("button").click()');
+  assert.equal(await ui('folderList.children.length'),0);
+  await ui('pickFolders.click()');
+  await wait('folderList.children.length===1');
+  await ui('saveProject.click()');
+  await wait('projects.children.length===2&&projects.textContent.includes("测试项目")&&!overview.hidden');
+  await ui('projectName.focus();projectName.value="新的名称";savedHint.click()');
+  await wait('projects.textContent.includes("新的名称")');
+  await ui('projects.firstElementChild.click()');
+  await wait('projects.firstElementChild.classList.contains("chosen")');
+  assert.ok(await ui('document.getElementById("history").children.length>0&&events.children.length>0&&enabledList.children.length>0'));
+  assert.equal(await ui('document.querySelectorAll("#tabs button:not([hidden])").length'),3);
+  await ui('document.querySelector("#tabs [data-tab=skills]").click()');
+  assert.ok(await ui('!!skills.querySelector("input")'));
+  const count=await countSkills();
+  const clickSkill=()=>ui('skills.querySelector("input:checked").click()');
+  await clickSkill();
+  for(let i=0;i<100&&await countSkills()===count;i++)await new Promise(r=>setTimeout(r,30));
+  assert.equal(await countSkills(),count-1);
+  assert.ok(await ui('document.getElementById("state").classList.contains("active")'));
+  console.log('PASS skill switch reflected in live HTTP catalog');
+  await ui('library.click()');
+  await wait('libraryPage.classList.contains("global")');
+  assert.equal(await ui('document.querySelectorAll("#tabs button:not([hidden])").length'),6);
+  assert.equal(await ui('skills.querySelectorAll("input").length'),0);
+  await ui('document.querySelector("#tabs [data-tab=logs]").click()');
+  assert.ok(await ui('logList.offsetHeight>0&&logList.children.length>0'));
+  await ui('document.querySelector("#tabs [data-tab=mcp]").click()');
+  assert.ok(await ui('servers.offsetHeight>0'));
+  await ui('projects.lastElementChild.click()');
+  await wait('!projectEditor.hidden&&projects.lastElementChild.classList.contains("chosen")');
+  await ui('document.getElementById("remove").click();deleteYes.click()');
+  await wait('projects.children.length===1&&!overview.hidden');
+  await ui('document.getElementById("done").click()');
+  await wait('libraryPage.hidden');
+  console.log('PASS project create, rename, switch, activity history, settings tabs');
+};

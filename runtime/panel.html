@@ -1,0 +1,142 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>Muse Connector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#17191d;color:#eee;font:13px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}aside{width:292px;height:100vh;display:flex;flex-direction:column}header,footer{padding:16px 17px}header{font-size:17px;font-weight:600;border-bottom:1px solid #313237}header span{color:#94e4c2;margin-right:8px}main{overflow:auto;flex:1;padding:0 15px;scrollbar-width:thin}section,details{padding:12px 0;border-bottom:1px solid #303238}h3,summary{font-size:13px;margin:0 0 7px;font-weight:600;color:#d6d8dc}summary{cursor:pointer}button,select{font:inherit;color:inherit;border:none;background:#292c31;padding:6px 9px;cursor:pointer;border-radius:7px;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}button:hover{background:#373b42}button:disabled{opacity:.45;cursor:default}.row{display:flex;align-items:center;gap:5px;justify-content:space-between}.row button:first-child,.project{flex:1;text-align:left;background:none;min-width:0}.project{display:block;width:100%;margin:3px 0}.project:hover,.row button:first-child:hover{background:#252930}.project.chosen{background:#233d35;color:#a0f0cc}small,p,li{color:#a7adb6;font-size:12px;overflow-wrap:anywhere;margin:7px 0}label{display:flex;justify-content:space-between;padding:5px 6px;cursor:pointer}input{accent-color:#7bd4ac}footer{border-top:1px solid #313237}#toggle{font-weight:600;width:100%;background:#a4e7c9;color:#102c21;padding:9px;margin:7px 0}.active{color:#98e5c3}ul{list-style:none;padding:0}li strong{display:block;color:#eee}select{width:100%;margin:6px 0}#manual{width:100%;padding:8px;color:inherit;background:#24272b;border:1px solid #444;border-radius:6px;margin:6px 0}#note{color:#dfc99d}#path{user-select:all}.actions button{font-size:12px}
+
+#libraryPage{position:fixed;left:292px;right:0;top:0;bottom:0;background:#202329;overflow:auto;padding:32px clamp(24px,4vw,72px)}
+#libraryPage h1{font-size:25px;margin:0}#libraryPage h2{font-size:16px;margin:24px 0 10px}
+#libraryPage button{border:1px solid #454951}#presets{display:flex;flex-wrap:wrap;gap:7px}
+#libraryPage label{border:1px solid #393e46;background:#262a30;border-radius:10px;align-items:start;gap:9px;padding:13px}
+#libraryPage label:has(:checked){border-color:#4a8d77;background:#203730}
+#libraryPage label:hover{border-color:#9fb8b0}
+#libraryPage small{display:block;line-height:1.45;margin:4px 0 0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#tools,#skills{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:9px}
+#filter{background:#15171c;color:white;padding:11px;border:1px solid #454951;border-radius:8px;width:100%;margin-top:14px}
+#libProject{color:#9be2c1}#libMessage{color:#efd29c}#libraryPage .row{align-items:start}
+#reviewPage{position:fixed;inset:0 0 0 292px;background:#202329;overflow:auto;padding:26px 36px;z-index:3}
+#bodyPreview{white-space:pre-wrap;overflow-wrap:anywhere;background:#faf9f6;color:#252831;padding:36px;line-height:1.8;font:16px/1.9 "Microsoft YaHei";border-radius:8px}
+#decision{flex-wrap:wrap;position:sticky;bottom:0;background:#202329;padding:12px 0;display:flex;gap:10px}
+#accept,#review{background:#acebcf;color:#132b24;font-weight:600}#review{width:100%}#reject{color:#ffbbad}
+#diff{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.7 Consolas,monospace}
+#diff span{display:block;padding:0 10px;background:#292d35}
+#diff .minus{background:#502b31;color:#ffc8c8}
+#diff .plus{background:#163f35;color:#b5f5d2}
+#draftTitle{overflow-wrap:anywhere}
+#bodyPreview.code{font:15px/1.7 Consolas,monospace;white-space:pre-wrap;tab-size:4;direction:ltr;unicode-bidi:isolate;background:#12151a;color:#e7efff;border:1px solid #444b58;padding:20px}
+#servers{margin:18px 0;border:1px solid #434b55;border-radius:12px;padding:15px}
+#servers h2{margin:0 0 8px}#servers summary{color:#afeacc}
+#config{box-sizing:border-box;background:#15171c;color:#eee;width:100%;min-height:155px;border:1px solid #525966;padding:12px;border-radius:7px;font:14px/1.6 Consolas,monospace;resize:vertical}
+#serverList summary{font-size:14px}#serverList pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#serverList label{margin-top:7px}#serverList button,#servers>details button{margin:5px 6px 5px 0}
+#serverList .serverPath{user-select:text}#mcpSave{background:#95dfbe;color:#12271e}
+#mode{border:1px solid #527666;background:#203730;color:#b9f7dc;padding:9px 12px;font-weight:600;width:100%}
+#mode option{background:#252931;color:white}
+#modeHint{line-height:1.55;min-height:36px}
+#mode[data-mode=all]{border-color:#ab7042;background:#423123;color:#ffdaac}
+#history button{padding:3px 8px;margin-left:6px;font-size:11px}
+[hidden]{display:none!important}
+#reviewPage{inset:0;margin:auto;width:min(820px,93vw);height:min(760px,92vh);max-height:92vh;color:#edf0f5;display:flex;flex-direction:column;padding:0;border:1px solid #46525a;border-radius:16px;overflow:hidden;box-shadow:0 20px 70px #0007}
+#reviewPage::backdrop{background:#0b1016ad}
+#reviewHeader,#decision{flex:none;padding:16px 22px;align-items:center}
+#reviewHeader{border-bottom:1px solid #41474c;color:#adedd2;font-size:15px}
+#reviewLabel{color:#bccad5;max-width:72%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#previewScroll{flex:1;min-height:0;overflow:auto;padding:0 22px;user-select:text}
+#scope{font-size:14px;color:#c9d4de}
+#decision{border-top:1px solid #41474c;position:static}
+#decision button{padding:10px 18px}
+#rememberTerminal{background:#193e35;border:1px solid #67c8a4;color:#bcf7df;font-weight:600;flex:1}
+#later{margin-left:auto}
+#queueList{max-height:104px;overflow:auto;margin:0;padding-left:20px}
+#helpBox{margin-top:10px;padding:8px 10px;background:#22262c;border:1px solid #343b44;border-radius:8px;font-size:12px;color:#b5c0cd;height:76px;overflow:auto}
+#note{margin:0}#note:not(:empty)+#hint{display:none}
+#helpBox:has(#hint.active) #note{display:none}
+#helpBox #hint.active{display:block}
+#reviewPage{inset:auto 0 0 292px;margin:0;width:calc(100% - 292px);max-width:none;max-height:none;height:var(--dock,25vh);border-radius:10px 10px 0 0;box-shadow:none}
+#reviewHeader{padding:4px 12px;outline:none;font-size:13px}
+#reviewLabel{flex:1;overflow:hidden;margin:0 6px}
+#expandReview{padding:3px 8px;color:#a8e8d0}
+#decision{padding:6px 12px;gap:6px}
+#decision button{padding:6px 10px}
+#previewScroll{padding:0 12px;display:flex;flex-direction:column}
+#previewScroll>*{flex:none}
+#draftTitle,#draftPath,#scope{margin:3px 0;font-size:12px}
+#draftTitle{font-size:14px}
+#bodyPreview,#bodyPreview.code{padding:6px 10px;margin:4px 0;font:13px/1.5 Consolas,"Microsoft YaHei",monospace}
+#reviewPage:not(.expanded) :is(#draftPath,#scope){display:none}
+#reviewPage:not(.expanded) #bodyPreview.code{order:-1}
+#reviewPage:not(.expanded) #draftTitle{margin:2px 0}
+#grantWarning{color:#ffdaac;font-size:12px;padding:0 12px}
+#jobs details{padding:6px 0}#jobs summary{overflow-wrap:anywhere}
+#jobs pre{font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#101317;max-height:168px;overflow:auto;user-select:text;padding:7px}
+#jobs button{color:#ffc3b5;padding:3px 7px}
+#taskBox h3{margin:0}#taskCount{color:#9ce3c4;margin:0}
+#lastJobs{color:#a7adb6;font-size:12px;overflow-wrap:anywhere;margin-top:5px}
+#lastJobs summary{font-size:12px;color:#b5beca;margin:0}
+#lastJobs details{border:0;padding:3px 0}
+#skills .skillCard{min-width:0;flex-direction:column}
+#skills .skillCard label{flex:1;gap:8px}
+#skills .skillCard label div{min-width:0;overflow-wrap:anywhere}
+#skills .files{margin:0 4px;padding:6px 3px;border:0;overflow-wrap:anywhere;font-size:12px;color:#acb8c8}
+#skills .files summary{font-size:12px;color:#9de4c3;margin:0}
+#skills .files div{user-select:text;margin-top:6px}
+#library{width:100%;margin-top:8px;text-align:left;font-weight:600;background:transparent;color:#cfdbda}
+#library:hover,#tabs button:hover{background:#30363d}
+#tabs{display:flex;gap:4px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #40454d;position:sticky;top:-1px;background:#202329;z-index:1}
+#tabs button{border:0;background:transparent;padding:8px 14px}
+#tabs button.chosen,#libraryPage #saveProject,#libraryPage #saveConnection{background:#a4e7c9;color:#102c21;font-weight:600}
+#libraryPage .field{display:grid;gap:8px;border:0;background:none;margin:12px 0;padding:0;font-size:14px}
+.field input{background:#16191e;border:1px solid #46515a;color:white;border-radius:8px;padding:10px 12px;font:inherit;width:100%;min-width:0}
+#folderList .row{align-items:center;margin:5px 0;background:#282d34;border-radius:8px;padding:8px}
+#folderList span{flex:1;overflow-wrap:anywhere;user-select:text}
+#overview{margin-top:16px}#overview summary{font-size:14px}
+#enabledList{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#enabledList span{padding:4px 9px;background:#253c37;color:#aaeacd;border-radius:6px}
+#events li,#logList li,#history p{border-bottom:1px solid #333942;padding:8px 0}
+#remove{color:#ffb6ad}#projects .chosen{font-weight:600}
+#taskBox,#projects{scroll-margin-top:8px}footer{padding:10px 15px}#helpBox{height:60px}
+#projectIndex button{display:block;width:100%;text-align:left;padding:12px;margin:7px 0}
+#folderList .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+#folderList span{font:13px/1.6 Consolas,"Microsoft YaHei",sans-serif}
+#folderList button,#deleteYes{color:#ffc4b7}
+#deleteBox{padding:12px;background:#3a2729;border-radius:9px;margin:10px 0}
+#deleteMessage{color:#ffdbcf}
+#libraryPage.global #skills label,#libraryPage.global #serverList label{cursor:default}
+#libraryPage.global #skills label:hover,#libraryPage.global #serverList label:hover{border-color:#454951}
+</style><aside><header><span>◈</span>Muse Connector</header><main><section><div class="row"><h3>项目</h3><button id="add">＋ 新建项目</button></div><div id="projects"></div>
+</section>
+<section><div class="row"><h3>项目侧对话</h3><button id="scan">＋ 关联旁聊</button></div><p id="feedback" role="status" style="color:#a4e7c9"></p><div id="pinned"></div><div id="picker" hidden><select aria-label="选择旁聊" id="choices"></select><input id="manual" placeholder="或输入旁聊完整标题" maxlength="256"><button id="pin">保存到本项目</button> <button id="cancel">取消</button></div></section>
+<section id="taskBox" data-help="后台运行的 Python 和 PowerShell 任务在这里显示。展开任务可看输出或停止执行。"><div class="row"><h3>后台任务</h3><small id="taskCount">空闲</small></div><div id="jobs"></div><div id="lastJobs"></div></section><section><div class="row"><h3>审批队列</h3><small id="queueCount">暂无请求</small></div><ol id="queueList"></ol></section>
+<section><h3>审批模式</h3><select id="mode" aria-label="审批模式"><option value="all">全部允许</option><option value="smart" selected>智能批准</option><option value="ask">全部提问</option><option value="read">只读</option></select><button hidden id="revokePython" style="width:100%">结束 Python 会话</button></section>
+</main>
+<footer><button id="review" hidden>查看待审批内容</button><div id="state">工具未启动</div><button id="toggle">连接本机工具</button><div class="actions"><button id="copy" title="复制通用协作偏好，粘贴到 Muse 对话">复制指令</button> <button id="reload">刷新</button> <button id="browser">浏览器打开</button></div><div id="helpBox"><p id="note" role="status"></p><div id="hint">悬停或聚焦左侧控件查看说明</div></div><button id="library">⚙　设置</button></footer></aside><div id="libraryPage" hidden>
+<div class="row"><div><h1 id="pageTitle">设置</h1><p id="libProject"></p></div><button id="done">返回对话　×</button></div>
+<nav id="tabs"><button data-tab="project">项目</button><button data-tab="skills">Skills</button><button data-tab="mcp">MCP</button><button data-tab="network">连接</button><button data-tab="logs">日志</button><button data-tab="guide">协作说明</button></nav><p id="libMessage" role="status"></p>
+<div data-page="project"><div id="globalProjects"><div class="row"><h2>所有项目</h2><button id="newGlobal">＋ 新建项目</button></div><p>选择项目以管理目录、技能和 MCP 授权。切换项目会停止当前连接。</p><div id="projectIndex"></div></div><div id="projectEditor">
+<label class="field">项目名称<input id="projectName" maxlength="60" placeholder="例如　研究资料整理"></label>
+<div class="row"><h3>工作文件夹 <span id="folderCount"></span></h3><button id="pickFolders">＋ 添加文件夹</button></div>
+<div id="folderList"></div><p>目录变更自动保存，会停止旧目录的任务。第一个是主目录，Muse 可按编号访问本项目的其他目录。更换主目录会重置 MCP 工具授权。终端、项目 Python 和第三方服务仍使用本机用户权限。</p>
+<div class="actions"><small id="savedHint">修改后自动保存</small><button id="saveProject">创建项目</button> <button id="resetProject">取消</button></div>
+<div id="overview"><p id="path"></p><div class="actions"><button id="folder">打开目录</button> <button id="remove" title="仅移除项目记录，不删除文件">删除项目</button></div><div id="deleteBox" hidden><p id="deleteMessage"></p><button id="deleteYes">确认删除项目</button> <button id="deleteNo">取消</button></div>
+<details open><summary>已启用的 Skills 与 MCP</summary><p id="counts"></p><div id="enabledList"></div><button data-tab="skills">管理 Skills</button> <button data-tab="mcp">管理 MCP</button></details>
+<details><summary>交付记录</summary><button id="undo" hidden>撤销上次编辑</button><div id="history"></div></details><details><summary>工具活动记录</summary><p id="empty">暂无请求</p><ul id="events"></ul></details></div></div>
+</div><div data-page="network"><h2>本机连接</h2><label>启动时自动连接当前项目<input type="checkbox" id="autoConnect"></label>
+<h2>Tailscale</h2><p id="netStatus"></p><button id="networkStatus">重新检测</button> <button id="useDetected" disabled>使用检测地址</button>
+<label class="field">Muse 访问地址<input id="endpoint" placeholder="https://设备名.网络名.ts.net"></label>
+<p>用于「复制指令」和「复制工具目录地址」。本机服务监听 127.0.0.1:4097。保存偏好不会修改系统转发或公开端口。</p>
+<button id="saveConnection">保存连接设置</button> <button id="copyEndpoint">复制工具目录地址</button></div>
+<div data-page="logs"><h2>所有项目的工具请求</h2><p>汇总各项目最近的 100 条请求摘要。原始日志目录包含所有项目的记录。</p><button id="openLogs">打开日志目录</button><ul id="logList"></ul></div>
+<div data-page="guide"><details id="guideBox"><summary>Muse 工作说明</summary>
+<p>新对话可用左侧「复制指令」发送简版。本机工具目录也会提供协作规则。只想查看或自定义时，可复制下方全文。</p>
+<button id="copyManual">复制完整说明</button><pre id="guideText" style="white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 'Microsoft YaHei';color:#c6d1de"></pre></details>
+</div><div data-page="mcp"><section id="servers"><h2>外部 MCP 服务</h2>
+<p id="mcpCount"></p><p id="mcpHint"></p>
+<details id="editor"><summary>＋ 添加或重新配置服务</summary>
+<button id="demoConfig">填入本机演示</button><button id="stdioConfig">本地 stdio</button><button id="httpConfig">Streamable HTTP</button>
+<p>配置使用 JSON。同名保存会替换全局配置并清空所有项目对此服务的授权。参数中的 {project} 可单独代表项目路径。env 为本机环境变量名数组，tokenEnv 为 Bearer 所在的变量名。请勿在配置中直接填写密钥。</p>
+<textarea id="config" spellcheck="false" aria-label="MCP 服务配置"></textarea>
+<p>测试会立即启动程序或联系远端。仅使用可信服务。本地程序拥有当前用户权限，项目授权不能限制第三方程序访问其他目录。</p>
+<button id="mcpSave">测试连接并保存</button></details><div id="serverList"></div></section>
+</div><div data-page="skills">
+<input id="filter" type="search" placeholder="搜索技能名称、用途或来源">
+<div class="row"><h2 id="skillTitle">Skills</h2><button id="refreshSkills">重新扫描</button></div><p id="skillHint"></p><p>开启后 Muse 可读取说明和参考资料、复制模板，并按项目审批模式运行 Python 或 PowerShell 脚本。脚本拥有本机用户权限。</p><div id="skills"></div>
+</div></div><dialog id="reviewPage" hidden aria-labelledby="draftTitle"><div id="reviewHeader" class="row" tabindex="-1" autofocus><strong id="requestCount">本机审批</strong><small id="reviewLabel"></small><button id="expandReview">展开详情</button></div><div id="previewScroll"><h2 id="draftTitle"></h2><p id="draftPath"></p><p id="scope"></p><pre id="diff" hidden></pre><small id="full" hidden>修改后全文</small><img id="chart" alt="分组汇总图" hidden style="max-width:100%"><pre id="bodyPreview"></pre></div><div id="grantWarning" hidden></div><div id="decision"><button id="accept">批准本次新建</button><button id="reject">拒绝</button><button id="rememberTerminal" hidden>记住终端授权</button><button id="stopTerminal" hidden>停止终端</button><button id="later">稍后处理</button></div></dialog></html>
+
