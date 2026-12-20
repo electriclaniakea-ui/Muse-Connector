@@ -75,16 +75,22 @@ export async function extras(project,enabled,formats,notify,servers=[],context={
       if(name==='run_terminal'){
         const request=parsed.data;
         const cwd=terminalDirectory(project,request.cwd);
-        const terminal=context.mode==='smart'?await assessTerminal(request.command):{};
+        const terminal=context.mode==='smart'?await assessTerminal(request.command,project,cwd):{};
+        terminal.taskToken=request.task_token;
         if(terminal.effect==='deny')return [403,{error:terminal.reason}];
         const job=docs.external({
           name:'Windows PowerShell',body:request.command,target:cwd,
           note:(terminal.reason??'按原始 PowerShell 指令执行。')+' 最长运行 '+request.timeout_seconds+' 秒。',
           terminal,
-          execute:(signal,progress)=>{
+          execute:async(signal,progress)=>{
             plan.check();
             if(terminalDirectory(project,request.cwd)!==cwd)throw Error('启动目录已变化');
-            return runTerminal({...request,cwd},signal,progress);
+            if(context.mode==='smart'&&terminal.level<=2){
+              const fresh=await assessTerminal(request.command,project,cwd);
+              if(fresh.effect==='deny'||fresh.level!==terminal.level||fresh.reason!==terminal.reason)
+                return {state:'failed',output:'执行前目标或权限发生变化，请重新申请'};
+            }
+            return runTerminal({...request,cwd,systemModulesOnly:context.mode==='smart'&&terminal.level<=2},signal,progress);
           }
         },{auto:false},'terminal');
         return [200,{tool:name,content:[{type:'text',text:JSON.stringify(job)}]}];

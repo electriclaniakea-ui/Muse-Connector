@@ -1,3 +1,4 @@
+import {transfers,transferTools} from './transfer.mjs';
 import {policy,compact} from './policy.mjs';
 import {AjvJsonSchemaValidator} from '@modelcontextprotocol/sdk/validation/ajv';
 import {extras} from './extras.mjs';
@@ -41,6 +42,8 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
   allowed.push(...ext.tools);
   const gate=mode?policy(project,mode,allowed):null;
   const visible=mode?compact(allowed,mode):allowed;
+  const files=mode&&mode!=='read'?transfers(project,mode,ext.docs):null;
+  if(files)visible.push(...transferTools);
   const checks=new Map();
   let closed=false;
   const wrap=(tool,data)=>[200,{tool,content:[{type:'text',text:JSON.stringify(data)}]}];
@@ -54,12 +57,12 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
     const result=await client.callTool({name,arguments:args},undefined,{timeout:8000});
     return [result.isError?422:200,{tool:name,content:result.content}];
   }
-  return {refreshSkills(names){
+  return {transfer:(req,res)=>files?.serve(req,res),refreshSkills(names){
     skills=scan();
     catalog=Array.from(skills.values(),s=>s.meta).filter(s=>names.includes(s.name));
     skillRoots.clear();
     for(const item of catalog)skillRoots.set(item.name,skills.get(item.url).root);
-  },decide:d=>!closed&&ext.decide(d),close:()=>{closed=true;return Promise.all([client.close(),ext.close()])},async route(method,path,req){
+  },decide:d=>!closed&&ext.decide(d),close:()=>{closed=true;return Promise.all([client.close(),ext.close(),files?.close()])},async route(method,path,req){
     if(method==='GET' && path==='/v1/guide')return [200,{instructions:guide.manual}];
     if(method==='GET' && path==='/v1/catalog') return [200,{...guide.workflow(visible,mode),skills:catalog,tools:visible,call:'POST /v1/call JSON {"name":"tool name","arguments":{...}}'}];
     if(method==='GET' && skills.has(path) && catalog.some(s=>s.url===path)) return [200,{instructions:skills.get(path).body}];
@@ -70,6 +73,10 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
     try{input=JSON.parse(raw)}catch{return [400,{}]}
     if(!gate)return dispatch(input?.name,input?.arguments);
     if(closed)return [403,{error:'disconnected'}];
+    if(files&&transferTools.some(tool=>tool.name===input?.name)){
+      try{return wrap(input.name,files.prepare(input.name,input.arguments))}
+      catch{return [409,{error:'传输申请失败，请核对参数、清单及审批队列'}]}
+    }
     let plan;
     try{plan=gate.plan(input?.name,input?.arguments)}catch(e){
       return [403,{error:e.message==='Refresh'?'文件已变化，请刷新清单':'当前模式不允许该操作，或参数、资源无效'}];
@@ -93,6 +100,7 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
     }
     const [code,result]=await dispatch(name,args,plan);
     if(result.tool)result.tool=input.name;
+    if(read&&auto)result.audit={decision:'automatic',reason:plan.reason};
     return [code,result];
   }};
 }

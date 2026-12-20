@@ -64,6 +64,7 @@
 #reviewPage:not(.expanded) :is(#draftPath,#scope){display:none}
 #reviewPage:not(.expanded) #bodyPreview.code{order:-1}
 #reviewPage:not(.expanded) #draftTitle{margin:2px 0}
+#riskSummary{white-space:pre-wrap;overflow-wrap:anywhere;color:#ffdaac;font-size:13px;order:-2;padding:4px 0}
 #grantWarning{color:#ffdaac;font-size:12px;padding:0 12px}
 #jobs details{padding:6px 0}#jobs summary{overflow-wrap:anywhere}
 #jobs pre{font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#101317;max-height:168px;overflow:auto;user-select:text;padding:7px}
@@ -105,7 +106,7 @@
 </section>
 <section><div class="row"><h3>项目侧对话</h3><button id="scan">＋ 关联旁聊</button></div><p id="feedback" role="status" style="color:#a4e7c9"></p><div id="pinned"></div><div id="picker" hidden><select aria-label="选择旁聊" id="choices"></select><input id="manual" placeholder="或输入旁聊完整标题" maxlength="256"><button id="pin">保存到本项目</button> <button id="cancel">取消</button></div></section>
 <section id="taskBox" data-help="后台运行的 Python 和 PowerShell 任务在这里显示。展开任务可看输出或停止执行。"><div class="row"><h3>后台任务</h3><small id="taskCount">空闲</small></div><div id="jobs"></div><div id="lastJobs"></div></section><section><div class="row"><h3>审批队列</h3><small id="queueCount">暂无请求</small></div><ol id="queueList"></ol></section>
-<section><h3>审批模式</h3><select id="mode" aria-label="审批模式"><option value="all">全部允许</option><option value="smart" selected>智能批准</option><option value="ask">全部提问</option><option value="read">只读</option></select><button hidden id="revokePython" style="width:100%">结束 Python 会话</button></section>
+<section><h3>审批模式</h3><select id="mode" aria-label="审批模式"><option value="all">全部允许</option><option value="smart" selected>智能批准</option><option value="ask">全部提问</option><option value="read">只读</option></select><button hidden id="revokeDiagnosis" style="width:100%">撤销只读诊断授权</button><button hidden id="revokePython" style="width:100%">结束 Python 会话</button></section>
 </main>
 <footer><button id="review" hidden>查看待审批内容</button><div id="state">工具未启动</div><button id="toggle">连接本机工具</button><div class="actions"><button id="copy" title="复制通用协作偏好，粘贴到 Muse 对话">复制指令</button> <button id="reload">刷新</button> <button id="browser">浏览器打开</button></div><div id="helpBox"><p id="note" role="status"></p><div id="hint">悬停或聚焦左侧控件查看说明</div></div><button id="library">⚙　设置</button></footer></aside><div id="libraryPage" hidden>
 <div class="row"><div><h1 id="pageTitle">设置</h1><p id="libProject"></p></div><button id="done">返回对话　×</button></div>
@@ -138,5 +139,5 @@
 </div><div data-page="skills">
 <input id="filter" type="search" placeholder="搜索技能名称、用途或来源">
 <div class="row"><h2 id="skillTitle">Skills</h2><button id="refreshSkills">重新扫描</button></div><p id="skillHint"></p><p>开启后 Muse 可读取说明和参考资料、复制模板，并按项目审批模式运行 Python 或 PowerShell 脚本。脚本拥有本机用户权限。</p><div id="skills"></div>
-</div></div><dialog id="reviewPage" hidden aria-labelledby="draftTitle"><div id="reviewHeader" class="row" tabindex="-1" autofocus><strong id="requestCount">本机审批</strong><small id="reviewLabel"></small><button id="expandReview">展开详情</button></div><div id="previewScroll"><h2 id="draftTitle"></h2><p id="draftPath"></p><p id="scope"></p><pre id="diff" hidden></pre><small id="full" hidden>修改后全文</small><img id="chart" alt="分组汇总图" hidden style="max-width:100%"><pre id="bodyPreview"></pre></div><div id="grantWarning" hidden></div><div id="decision"><button id="accept">批准本次新建</button><button id="reject">拒绝</button><button id="rememberTerminal" hidden>记住终端授权</button><button id="stopTerminal" hidden>停止终端</button><button id="later">稍后处理</button></div></dialog></html>
+</div></div><dialog id="reviewPage" hidden aria-labelledby="draftTitle"><div id="reviewHeader" class="row" tabindex="-1" autofocus><strong id="requestCount">本机审批</strong><small id="reviewLabel"></small><button id="expandReview">展开详情</button></div><div id="previewScroll"><div id="riskSummary" hidden></div><h2 id="draftTitle"></h2><p id="draftPath"></p><p id="scope"></p><pre id="diff" hidden></pre><small id="full" hidden>修改后全文</small><img id="chart" alt="分组汇总图" hidden style="max-width:100%"><pre id="bodyPreview"></pre></div><div id="grantWarning" hidden></div><div id="decision"><button id="accept">批准本次新建</button><button id="reject">拒绝</button><button id="rememberTerminal" hidden>记住终端授权</button><button id="stopTerminal" hidden>停止终端</button><button id="later">稍后处理</button></div></dialog></html>
 

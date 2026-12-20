@@ -30,6 +30,28 @@ module.exports=async(ui,token,base,root)=>{
  await ui('document.getElementById("done").click()');
  console.log('PASS visible idle task center, expandable skill files, automatic connection and hover help');
  assert.equal((await call('run_javascript',{code:'3+4'})).output,'7');
+ const inspect=await call('run_terminal',{command:'Get-Service -Name Spooler'});
+ assert.equal(inspect.state,'pending');
+ for(let i=0;i<100&&!await ui('reviewPage.open');i++)await new Promise(r=>setTimeout(r,40));
+ assert.ok(await ui('riskSummary.offsetHeight>0 && riskSummary.textContent.includes("本机诊断只读")'));
+ assert.ok(await ui('!rememberTerminal.hidden && rememberTerminal.textContent.includes("本任务")'));
+ await ui('rememberTerminal.click()');
+ await terminalOutcome(inspect.id);
+ const repeat=await call('run_terminal',{command:'Get-Service -Name Spooler',task_token:inspect.task_token});
+ assert.equal(repeat.automatic,true);
+ await terminalOutcome(repeat.id);
+ await ui('revokeDiagnosis.click()');
+ const retry=await call('run_terminal',{command:'Get-Service -Name Spooler',task_token:inspect.task_token});
+ assert.equal(retry.state,'pending');
+ await ui('reject.click()');
+ assert.equal((await terminalOutcome(retry.id)).state,'rejected');
+ const risky=await call('run_terminal',{command:'Get-Date; Set-ItemProperty -Path HKCU:\\Software\\Example -Name x -Value 1'});
+ assert.equal(risky.state,'pending');
+ for(let i=0;i<100&&!await ui('riskSummary.textContent.includes("修改注册表")');i++)await new Promise(r=>setTimeout(r,40));
+ assert.ok(await ui('reviewPage.open && riskSummary.offsetHeight>0 && riskSummary.textContent.includes("修改注册表") && rememberTerminal.hidden'));
+ await ui('reject.click()');
+ assert.equal((await terminalOutcome(risky.id)).state,'rejected');
+ console.log('PASS visible risk, scope grant, reuse, revoke and registry rejection');
  const py=await call('project_python',{action:'run',code:'# long preview\n'.repeat(200)+'print(6*7)'});
  assert.equal(py.state,'pending');
  const queued=await call('project_python',{action:'run',code:'print(98765)'});
@@ -138,7 +160,10 @@ module.exports=async(ui,token,base,root)=>{
    ["Write-Error '测试'; exit 7",null]
  ]){
    const q=await call('run_terminal',{command});
-   assert.equal(q.automatic,true,JSON.stringify(q));
+   assert.equal(q.state,'pending');
+   for(let i=0;i<100&&!await ui('reviewPage.open');i++)await new Promise(r=>setTimeout(r,40));
+   assert.ok(await ui('riskSummary.offsetHeight>0 && riskSummary.textContent.includes("第 1 行")'));
+   await ui('accept.click()');
    const result=await terminalOutcome(q.id);
    if(expected)assert.match(result.output.stdout,expected);
    else assert.equal(result.output.exitCode,7);
@@ -163,7 +188,7 @@ module.exports=async(ui,token,base,root)=>{
  assert.match(await ui('rememberTerminal.textContent'),/所有终端命令/);
  await ui('rememberTerminal.click()');
  async function terminalOutcome(id){
-   for(let i=0;i<750;i++){
+   for(let i=0;i<2000;i++){
      const result=await call('task_status',{id});
      if(!['pending','queued','running'].includes(result.state))return result;
      await new Promise(r=>setTimeout(r,50));
@@ -179,10 +204,11 @@ module.exports=async(ui,token,base,root)=>{
  console.log('PASS desktop terminal connection grant and revocation');
  await select('smart');
  const variable=await call('run_terminal',{command:'$n=6; $n*7'});
- assert.equal(variable.automatic,true);
- assert.match(variable.approvalReason,/Cherry .*allow/);
+ assert.equal(variable.state,'pending');
+ for(let i=0;i<100&&!await ui('reviewPage.open');i++)await new Promise(r=>setTimeout(r,40));
+ await ui('accept.click()');
  assert.equal((await terminalOutcome(variable.id)).output.stdout.trim(),'42');
  await select('ask');
- console.log('PASS desktop raw PowerShell variables via Cherry allow');
+ console.log('PASS desktop raw PowerShell variables after approval');
  console.log('PASS four modes and stale approval');
 };

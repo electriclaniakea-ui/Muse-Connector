@@ -64,6 +64,10 @@ python3 "$G" call-tool list_files --args '{}'
 - tasks 列活动任务。status 任务编号 查询一次。wait 任务编号 --seconds 30 在本轮限时查询，最长 120 秒。等待结束仍未完成时保留原编号，时间允许可继续等待。审批后主动查询并继续，无需用户在聊天中再确认。不能保证对话结束后自动唤醒。仅在用户要求停止对应终端时使用 cancel 任务编号。
 - HTTP 成功只代表收到响应。saved 后核对文件，completed 后核对 output、退出码及产物。拒绝、失败、过期、取消、冲突时停止相关步骤。未知状态、断线或超时先查原编号和实际产物，不能确认就如实说明，不自动重试有副作用的操作。
 
+## 双向文件传输
+
+仅在用户明确要求传输原件且 catalog 提供 transfer_file 时使用。单文件最多 256 MiB。先用 call-tool transfer_list 搜索（query、offset、folder 可选，每页 50 项，审批模式下从任务 output 解析清单）。下载用 call-tool transfer_file 传 {"direction":"download","id":"清单文件编号"}，得到任务 UUID 后执行 download 任务UUID 云端目标路径。上传先计算云端文件字节数和 SHA-256，再申请 transfer_file，传 {"direction":"upload","name":"报告.pdf","bytes":实际字节数,"sha256":"小写十六进制摘要"}，执行 upload 任务UUID 云端源路径。多目录申请沿用 folder。每次需桌面批准，批准后 10 分钟内启动，按 1 MiB 分段，连续 10 分钟未使用即失效。任务 completed 仅表示已签发传输许可，以二进制命令校验成功为准。目标文件必须不存在。失败后先核实目标状态。
+
 ## 连接维护
 
 保留原保险库绑定。使用原 Muse 动态凭据模块和私网代理，只向登记主机发送请求，不打印凭据，不跟随重定向。401 时检查现有绑定，确认携带凭据仍被拒绝后才使用 credentials.request_api_access 重新连接。403 时检查项目和授权范围。禁止要求用户把密钥贴到聊天。
@@ -80,6 +84,9 @@ python3 "$G" call-tool list_files --args '{}'
 """Muse Connector direct client. No OpenCode dependency."""
 import time
 import argparse
+import http.client
+import hashlib
+import tempfile
 import json
 import os
 import re
@@ -168,6 +175,84 @@ def wait(task_id, seconds):
         delay = min(delay + 1, 5)
 
 
+def source_digest(source):
+    checksum = hashlib.sha256()
+    while chunk := source.read(256 * 1024):
+        checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def transfer(direction, task, filename):
+    status, body = wait(task, 120)
+    result = unpack(body)
+    if status != 200 or not result or result.get("state") != "completed":
+        return 409, {"error": "approval_required_or_failed", "id": task}
+    ticket = json.loads(result["output"])
+    path, size, digest = ticket["path"], ticket["bytes"], ticket["sha256"]
+    if (ticket["direction"] != direction or not re.fullmatch(r"/v1/transfer/[0-9a-f]{32}", path)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest) or not 0 <= size <= 256 * 1024**2):
+        raise ValueError("invalid ticket")
+
+    def send(request):
+        add_surrogate_to_request(request, PROVIDER, allowed_hosts=[HOST])
+        return opener().open(request, timeout=120)
+
+    block = 1024 * 1024
+
+    def segment(offset, length, data=None):
+        headers = {"X-Transfer-Offset": str(offset), "X-Transfer-Length": str(length),
+                   "X-Content-SHA256": digest, "Content-Type": "application/octet-stream"}
+        if data is not None:
+            headers["Content-Length"] = str(length)
+        request = urllib.request.Request(BASE + path, method="GET" if data is None else "PUT",
+                                         data=data, headers=headers)
+        for attempt in range(5):
+            try:
+                with send(request) as response:
+                    if data is not None:
+                        return json.loads(response.read(4096))
+                    part = response.read(length + 1)
+                    if len(part) == length:
+                        return part
+                    raise OSError("incomplete segment")
+            except urllib.error.HTTPError as error:
+                if error.code not in (502, 503, 504) or attempt == 4:
+                    raise
+            except (OSError, http.client.HTTPException):
+                if attempt == 4:
+                    raise
+            time.sleep(2 ** attempt)
+
+    if direction == "upload":
+        with filename.open("rb") as source:
+            if os.fstat(source.fileno()).st_size != size or source_digest(source) != digest:
+                raise ValueError("source changed")
+            source.seek(0)
+            for offset in range(0, max(size, 1), block):
+                length = min(block, size - offset)
+                data = source.read(length)
+                if len(data) != length:
+                    raise ValueError("source changed")
+                receipt = segment(offset, length, data)
+                if offset + length < size and receipt.get("offset") != offset + length:
+                    raise ValueError("wrong offset")
+            if receipt.get("bytes") != size or receipt.get("sha256") != digest:
+                raise ValueError("invalid receipt")
+    else:
+        checksum = hashlib.sha256()
+        with tempfile.TemporaryDirectory(dir=filename.parent) as directory:
+            part = Path(directory) / "download.part"
+            with part.open("xb") as target:
+                for offset in range(0, max(size, 1), block):
+                    chunk = segment(offset, min(block, size - offset))
+                    target.write(chunk)
+                    checksum.update(chunk)
+            if checksum.hexdigest() != digest:
+                raise ValueError("invalid download")
+            os.link(part, filename)
+    return 200, {"path": str(filename), "bytes": size, "sha256": digest}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -184,10 +269,16 @@ def main():
         task.add_argument("id")
         if cmd == "wait":
             task.add_argument("--seconds", type=int, default=30)
+    for direction in ("download", "upload"):
+        command = sub.add_parser(direction)
+        command.add_argument("task")
+        command.add_argument("filename", type=Path)
     args = parser.parse_args()
     cmd = args.command
     if cmd in ("catalog", "guide"):
         result = call("GET", "/v1/" + cmd)
+    elif cmd in ("download", "upload"):
+        result = transfer(cmd, args.task, args.filename)
     elif cmd == "skill-read":
         if not re.fullmatch(r"[A-Za-z0-9_-]+", args.name):
             parser.error("invalid skill name")

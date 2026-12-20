@@ -9,11 +9,12 @@ const inherited = /^(path|pathext|systemroot|systemdrive|windir|comspec|temp|tmp
 export const terminalRequest = z.object({
   command: z.string().min(1).max(16000).refine(value =>
     value.trim() && !/[\p{Cf}\p{Cs}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029]/u.test(value)),
+  task_token: z.string().uuid().optional(),
   cwd: z.string().min(1).max(240).default('.'),
   timeout_seconds: z.number().int().min(1).max(86400).default(120)
 }).strict();
 export const terminalDescription =
-  '以当前 Windows 用户运行 PowerShell。cwd 为项目内相对启动目录。命令可访问项目外文件和网络。timeout_seconds 默认 120，最长 86400 秒。queued 排队中，pending 时等待本机确认，running 时用 task_status 查询，完成后读取 stdout、stderr 和 exitCode。';
+  '以当前 Windows 用户运行 PowerShell。cwd 为项目内相对启动目录。只读诊断返回 task_token 时，仅同一任务后续查询沿用，切勿在对话展示或跨任务复用。命令可访问项目外文件和网络。timeout_seconds 默认 120，最长 86400 秒。queued 排队中，pending 时等待本机确认，running 时用 task_status 查询，完成后读取 stdout、stderr 和 exitCode。';
 
 export function terminalDirectory(root, requested) {
   const base = realpathSync(root);

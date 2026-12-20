@@ -215,6 +215,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('undo').onclick=()=>action('undo',undoId);
   $('accept').onclick=()=>action('accept',reviewId);
   $('reject').onclick=()=>action('reject',reviewId);
+  $('revokeDiagnosis').onclick=()=>action('revokeDiagnosis');
   $('revokePython').onclick=()=>{ $('revokePython').disabled=true; action('revokePython') };
   $('rememberTerminal').onclick=()=>action('rememberTerminal',reviewId);
   $('stopTerminal').onclick=()=>{
@@ -321,10 +322,13 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
     if(kind==='review'){
       reviewId=data.id;
+      $('riskSummary').hidden=!data.approvalReason;
+      $('riskSummary').textContent=data.approvalReason||'';
       $('reviewPage').classList.remove('expanded');
       $('expandReview').textContent='展开详情';
       $('grantWarning').hidden=!data.grant||!!data.running;
       $('grantWarning').textContent=data.grant==='python'?'该目录授权覆盖所有旁聊及已排队的 Python 代码，可访问项目外文件和网络。':'该目录授权覆盖所有旁聊的本机终端命令，可访问项目外文件和网络。';
+      if(data.grant==='diagnosis')$('grantWarning').textContent='仅本次任务，限当前目录，30 分钟内可复用。范围 · '+data.scopes.join('、')+'。可在审批模式下撤销。';
       $('reviewPage').hidden=false;
       const editing=!!data.changes;
       const verb=data.kind==='undo'?'撤销':'修改';
@@ -369,6 +373,11 @@ window.addEventListener('DOMContentLoaded',()=>{
         $('scope').textContent='仅新建文件，同名文件不会被覆盖。';
         $('accept').textContent='批准复制';
       }
+      if(data.kind==='transfer'){
+        $('reviewLabel').textContent=data.name;
+        $('scope').textContent='项目目录 '+data.target+'。仅批准本次文件传输，10 分钟内启动。接收时同名文件不会被覆盖。';
+        $('accept').textContent='批准本次传输';
+      }
       if(data.kind==='read'){
         $('reviewLabel').textContent='读取资料　/　返回云端 Muse';
         $('scope').textContent='允许后会把本次请求的清单、资料或提取结果返回 Muse。';
@@ -388,11 +397,12 @@ window.addEventListener('DOMContentLoaded',()=>{
         $('stopTerminal').disabled=false;
         $('rememberTerminal').hidden=!data.grant||!!data.running;
         $('rememberTerminal').textContent=data.grant==='python'?'本次连接允许 Python 执行':'允许本次连接的所有终端命令';
+        if(data.grant==='diagnosis')$('rememberTerminal').textContent='本任务允许上述只读范围';
         if(data.grant==='python')$('scope').textContent+=' 授权覆盖本次连接的所有旁聊，后续 Python 代码可直接以当前用户权限运行。可从侧栏撤销。安装和卸载工具仍会询问。';
         if(data.grant==='connection')$('scope').textContent+=' 若允许整个连接，所有共享此连接的 Muse 对话都可继续运行其他宿主命令。';
       }
       if(data.folder)$('reviewLabel').textContent='目录 '+data.folder+' · '+$('reviewLabel').textContent;
-      if(data.note)$('scope').textContent+=' '+data.note;
+      if(data.note&&data.note!==data.approvalReason)$('scope').textContent+=' '+data.note;
       $('chart').hidden=!data.chart;
       if(data.chart)$('chart').src=data.chart;
       else $('chart').removeAttribute('src');
@@ -511,6 +521,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
     if(kind==='state'){
       const on=data==='online';
+      $('revokeDiagnosis').hidden=!on||$('mode').value!=='smart';
       $('revokePython').hidden=!on||$('mode').value==='read';
       $('revokePython').disabled=false;
       $('revokePython').textContent='结束 Python 会话';
@@ -530,6 +541,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       const title=document.createElement('strong');
       title.textContent=(data.reason?.startsWith('mcp_')?data.reason:'')||toolLabels[data.reason]||({inbox_list:'列出项目文件',inbox_read:'读取项目文件',order_stats:'调用订单统计'})[data.reason]||({'/v1/skills/workspace-review':'读取资料整理技能','/v1/catalog':'获取工具目录','/v1/skills/sales-check':'读取订单技能','/v1/call':'工具请求'})[data.path]||'其他请求';
       row.append(title,new Date(data.t).toLocaleTimeString()+'  ·  HTTP '+data.status+'  ·  '+data.ms+' ms');
+      if(data.audit)row.append(document.createElement('br'),data.audit.reason);
       $('events').prepend(row);
       if($('events').children.length>40)$('events').lastChild.remove();
     }

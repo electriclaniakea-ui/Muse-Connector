@@ -61,8 +61,16 @@ export function recovery(root,tree,base){
   }
   return {save,restore,commit};
 }
-export function small(items){
-  return items.length<=5&&items.every(({file,buffer,changeSize})=>
-    /\.(txt|md)$/i.test(file.name)&&changeSize<=1024&&changeSize<=file.bytes.length*0.35&&
-    buffer.length>0&&file.bytes.length>=32);
+export function editRisk(items){
+  const reasons=[];
+  if(items.length>5)reasons.push('批量修改超过 5 个文件');
+  for(const {file,buffer,removed,added} of items){
+    let reason;
+    if(!/\.(txt|md)$/i.test(file.name))reason='结构化数据修改';
+    else if(!buffer.length)reason='清空内容';
+    else if(removed>file.bytes.length*0.35)reason='替换或删除超过原文 35%';
+    else if(removed+added>4096)reason='实际增删超过 4 KiB';
+    if(reason)reasons.push(file.name+' · '+reason);
+  }
+  return reasons.join('，');
 }

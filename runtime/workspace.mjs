@@ -18,13 +18,19 @@ export async function workspace(folders,open,notify){
   }
   const main=await get(0);
   return {
+    async transfer(req,res){
+      for(const service of services.values()){
+        if(!closed&&await (await service).transfer(req,res))return true;
+      }
+      return false;
+    },
     async refreshSkills(names){
       await Promise.all([...services.values()].map(async p=>(await p).refreshSkills(names)));
     },
     async close(){closed=true;await Promise.allSettled([...services.values()].map(async p=>(await p).close()))},
     async decide(d){
       if(closed)return;
-      if(d.revokePython)return Promise.allSettled([...services.values()].map(async p=>(await p).decide(d)));
+      if(d.revokePython||d.revokeDiagnosis)return Promise.allSettled([...services.values()].map(async p=>(await p).decide(d)));
       const i=owners.get(d.id||d.cancel||d.undo)??(d.folder??1)-1;
       if(folders[i])return (await get(i)).decide(d);
     },

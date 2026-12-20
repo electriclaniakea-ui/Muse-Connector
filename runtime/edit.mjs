@@ -40,7 +40,18 @@ export function prepare(root,tree,{id,changes}){
   if(!safe(result)||result===source||result.startsWith('\ufeff'))throw Error('Invalid');
   const buffer=Buffer.concat([file.bytes.subarray(0,file.bytes.length-Buffer.byteLength(source)),Buffer.from(result)]);
   if(buffer.length>65536)throw Error('Size');
-  return {file,buffer,changeSize:edits.reduce((n,e)=>n+Buffer.byteLength(source.slice(e.start,e.end))+Buffer.byteLength(e.after),0)};
+  // Unchanged anchors used for precise matching do not count as modified text.
+  let removed=0,added=0;
+  for(const {start,end,after} of edits){
+    const before=source.slice(start,end);
+    let left=0,right=0;
+    const common=Math.min(before.length,after.length);
+    while(left<common&&before[left]===after[left])left++;
+    while(right<common-left&&before.at(-1-right)===after.at(-1-right))right++;
+    removed+=Buffer.byteLength(before.slice(left,before.length-right));
+    added+=Buffer.byteLength(after.slice(left,after.length-right));
+  }
+  return {file,buffer,removed,added};
 }
 export function preview(file,buffer){
   const a=decode(file.bytes),b=decode(buffer);

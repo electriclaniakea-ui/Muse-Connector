@@ -209,6 +209,10 @@ app.whenReady().then(async()=>{
       expanded=!expanded;resize();send('expanded',expanded);return;
     }
     if(action==='deferReview'){if(value===pending?.id)dismissReview();return}
+    if(action==='revokeDiagnosis'){
+      if(worker?.connected)worker.send({decision:{revokeDiagnosis:true}});
+      return;
+    }
     if(action==='revokePython'){
       if(worker?.connected)worker.send({decision:{revokePython:true}});
       return;

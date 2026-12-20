@@ -103,7 +103,11 @@ export function policy(root,mode,tools){
     const pythonQuota=name==='python_propose'&&!fixed&&(quota.read+files.length>100||
       Array.isArray(raw.outputs)&&quota.create+raw.outputs.length>8);
     const impact=external?'external':read||fixed||name==='ps_propose'?'inspect':group==='compute'?'compute':'modify';
-    const auto=automatic(mode,{impact,sensitive:risky,overLimit:pythonQuota||quota[group]+units>limit});
+    const overLimit=pythonQuota||quota[group]+units>limit;
+    const auto=automatic(mode,{impact,sensitive:risky,overLimit});
+    const reason=mode==='ask'?'全部提问模式':risky?'敏感资料或控制文件 · '+files.filter(f=>sensitivePath(f.name)).map(f=>f.name).join('、'):
+      overLimit?'本次连接自动批准额度不足 · '+group+' '+quota[group]+'/'+limit:
+      external?'第三方服务可能读写文件或联网':read?'L0 项目内只读，返回云端':'L1 项目内受限操作';
     if(auto&&mode==='smart'){
       quota[group]+=units;
       if(name==='python_propose'&&!fixed){
@@ -111,7 +115,7 @@ export function policy(root,mode,tools){
         if(Array.isArray(raw.outputs))quota.create+=raw.outputs.length;
       }
     }
-    return {name,args,read,auto,impact,mode,targets:files.map(f=>f.name),check};
+    return {name,args,read,auto,impact,mode,reason,targets:files.map(f=>f.name),check};
   }
   return {plan,check};
 }

@@ -8,12 +8,18 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {Document,Paragraph,Packer,HeadingLevel} from 'docx';
 const hash=x=>createHash('sha256').update(x).digest('hex');
-import {recovery,small} from './recovery.mjs';
+import {recovery,editRisk} from './recovery.mjs';
 import {prepare,preview} from './edit.mjs';
 export function delivery(root,notify,tree=false,context={}){
   const backups=recovery(root,tree,context.backup);
   let closed=false;
   const records=new Map();
+  // The token is returned only to the requesting call, never in shared task lists.
+  const grants=new Map();
+  function covers(token,scopes){
+    const grant=grants.get(token);
+    return grant&&Date.now()<grant.expires&&scopes.every(scope=>grant.scopes.includes(scope));
+  }
   const shellQueue=new PQueue({concurrency:3});
   // Keep package changes, persistent kernels and Python setup ordered.
   const pythonQueue=new PQueue({concurrency:1});
@@ -36,6 +42,7 @@ export function delivery(root,notify,tree=false,context={}){
     const job=queue.add(async()=>{
       if(signal.aborted||closed)return {state:'cancelled'};
       check();
+      if(r.authorizedBy&&!covers(r.authorizedBy,r.terminal.scopes))return {state:'cancelled'};
       r.state='running';
       if(r.announced)notify(reply(r));
       return r.execute(signal,progress);
@@ -110,12 +117,16 @@ export function delivery(root,notify,tree=false,context={}){
     const body=items.map(({file,buffer})=>(multi?'━━ '+file.name+' ━━\n':'')+new TextDecoder().decode(buffer)).join('\n\n');
     const r={id:randomUUID(),kind:undo?'undo':'edit',key,items,name,state:'pending',sha256:hash(Buffer.concat(items.map(i=>i.buffer))),undo};
     records.set(r.id,r);
-    return dispatch(r,{changes,body},!undo&&plan.auto&&(plan.mode==='all'||(context.backup&&small(items))));
+    const risk=undo?'恢复到历史版本':!context.backup?'未启用可恢复备份':editRisk(items);
+    const auto=!undo&&plan.auto&&(plan.mode==='all'||!risk);
+    r.approvalReason=[!plan.auto&&plan.reason,risk].filter(Boolean).join('。')||'L1 项目内可恢复的小幅修改';
+    return dispatch(r,{changes,body,note:r.approvalReason},auto);
   }
   const api={
     edit,
     async close(){
       closed=true;
+      grants.clear();
       const jobs=[];
       for(const r of records.values()){
         clearTimeout(r.timer);
@@ -134,14 +145,17 @@ export function delivery(root,notify,tree=false,context={}){
     external({name,body,target,note,terminal,execute},plan={},kind='mcp'){
       check();
       if(terminal?.python&&revoking)throw Error('Pending');
-      const sha256=hash(JSON.stringify([name,body,target,note]));
+      const sha256=hash(JSON.stringify([name,body,target,note,terminal?.taskToken]));
       const old=Array.from(records.values()).find(r=>r.kind===kind&&r.sha256===sha256&&['pending','queued','running'].includes(r.state));
       if(old)return reply(old);
       if(occupied()||[...records.values()].filter(r=>r.state==='queued').length>=16)throw Error('Pending');
       if(records.size>=99)throw Error('Limit');
       const r={id:randomUUID(),name,kind,state:'pending',sha256,execute,terminal};
       records.set(r.id,r);
-      if(kind!=='terminal')return dispatch(r,{body,target,note},plan.auto);
+      if(kind!=='terminal'){
+        r.approvalReason=plan.reason||note||name;
+        return dispatch(r,{body,target,note:note||r.approvalReason},plan.auto);
+      }
       if(terminal?.python){
         const run=terminal.action==='run';
         const reuse=run&&pythonGranted&&context.mode==='smart';
@@ -149,6 +163,18 @@ export function delivery(root,notify,tree=false,context={}){
         r.approvalReason=reuse?'本次连接已授权项目 Python。':terminal.reason;
         const auto=context.mode==='all'||context.mode==='smart'&&(terminal.action==='list'||reuse||terminal.action==='close'&&pythonGranted);
         return dispatch(r,{body,target,note,grant},auto);
+      }
+      if(context.mode==='smart'&&terminal.scopes?.length){
+        const token=terminal.taskToken;
+        if(token&&covers(token,terminal.scopes)){
+          r.authorizedBy=token;
+          r.approvalReason='任务授权内的只读操作 · '+terminal.reason;
+          return dispatch(r,{body,target,note},true);
+        }
+        r.token=randomUUID();
+        r.approvalReason=terminal.reason;
+        const task=dispatch(r,{body,target,note,grant:'diagnosis',scopes:terminal.scopes},false);
+        return {...task,task_token:r.token};
       }
       const grant=context.mode==='all'?'connection':undefined;
       const auto=context.mode==='smart'?terminal?.effect==='allow':context.mode==='all'&&trustedTerminalConnection;
@@ -181,6 +207,7 @@ export function delivery(root,notify,tree=false,context={}){
       const r={id:randomUUID(),language,operation,analysis,workspace,query,request:JSON.stringify(source),name:(language==='powershell'?'PowerShell '+operation:language==='python'?'Python':'JavaScript')+' · '+sha256.slice(0,10),kind:'compute',sha256,code,state:'pending'};
       records.set(r.id,r);
       const note=query?JSON.stringify(query):workspace?'输入 '+(plan.targets||[]).join('、')+'。声明的产物 '+(outputs||[]).join('、')+'。':analysis?.note;
+      r.approvalReason=plan.reason||note;
       return dispatch(r,{body:code,note},plan.auto);
     },
     result(id,language="js"){
@@ -215,11 +242,19 @@ export function delivery(root,notify,tree=false,context={}){
         ]}]});
         r.buffer=await Packer.toBuffer(doc);
         r.sha256=hash(r.buffer);r.state='pending';
+        r.approvalReason=plan.reason;
         return dispatch(r,{body,chart:analysis?.preview},plan.auto);
       }catch{records.delete(id);throw Error('Cannot prepare document')}
     },
     status(id){const r=records.get(id);return r&&!['compute','mcp'].includes(r.kind)?reply(r):{state:'unknown'}},
-    decide({id,sha256,approve,undo,cancel,remember,revokePython}){
+    decide({id,sha256,approve,undo,cancel,remember,revokePython,revokeDiagnosis}){
+      if(revokeDiagnosis){
+        grants.clear();
+        for(const task of records.values()){
+          if(task.authorizedBy&&['running','queued'].includes(task.state))task.controller.abort();
+        }
+        return;
+      }
       if(revokePython){
         if(revoking)return;
         revoking=true;pythonGranted=false;
@@ -256,9 +291,13 @@ export function delivery(root,notify,tree=false,context={}){
       if(approve!==true)return finish(r,'rejected');
       try{
         check();
-        if(r.kind==='resource'||r.kind==='mcp'||r.kind==='read'||r.kind==='terminal'){
+        if(r.kind==='transfer'||r.kind==='resource'||r.kind==='mcp'||r.kind==='read'||r.kind==='terminal'){
           clearTimeout(r.timer);
           r.state='running';
+          if(remember==='diagnosis'&&r.token&&r.terminal?.scopes?.length){
+            grants.set(r.token,{scopes:r.terminal.scopes,expires:Date.now()+1800000});
+            r.approvalReason='本任务授权 30 分钟 · '+r.terminal.reason;
+          }
           const execution=r.kind==='terminal'?schedule(r):r.execute();
           if(remember==='python'&&r.terminal?.python&&r.terminal.action==='run'&&context.mode==='smart'&&!revoking){
             pythonGranted=true;notify({state:'pythonAccess',granted:true});

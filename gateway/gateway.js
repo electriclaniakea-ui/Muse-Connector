@@ -122,18 +122,19 @@ const server = http.createServer((req, res) => {
   const method = (req.method || 'GET').toUpperCase();
 
   let logged = false;
-  const finish = (code, verdict, rule, reason) => {
+  const finish = (code, verdict, rule, reason, audit) => {
     if (logged) return;
     logged = true;
     logLine({
       t: new Date().toISOString(),
       method,
-      path: pathname,
+      path: pathname.startsWith('/v1/transfer/')?'/v1/transfer':pathname,
       status: code,
       ms: Date.now() - started,
       verdict,
       rule: rule || '-',
       reason: reason || '',
+      audit,
     });
   };
 
@@ -151,12 +152,37 @@ const server = http.createServer((req, res) => {
 
   if (skills) {
     res.setHeader('Cache-Control','no-store');
+    if(req.url.startsWith('/v1/transfer/')){
+      const reject=code=>{
+        if(!res.headersSent&&!res.destroyed)sendJson(res,code,{error:'transfer_failed'});
+        else if(!res.writableEnded)res.destroy();
+        finish(code,'deny','transfer');
+      };
+      if(resumeBridge)return reject(409);
+      skills.then(bridge=>bridge.transfer(req,res))
+        .then(ok=>ok?finish(200,'allow','transfer'):reject(403))
+        .catch(error=>reject(error.code==='EEXIST'?409:422));
+      return;
+    }
+    if(method==='POST'){
+      const deadline=setTimeout(()=>req.destroy(),60000);
+      req.once('close',()=>clearTimeout(deadline));
+    }
     if(resumeBridge&&method==='POST'){sendJson(res,409,{error:'project_updating'});return}
     skills.then(bridge=>bridge.route(method,req.url,req))
       .catch(()=>[503,{error:'tool_unavailable'}])
       .then(([code,data])=>{
-        sendJson(res,code,data);
-        finish(code,code===200?'allow':'deny','skills',data.tool||'');
+        let {audit,...response}=data;
+        if(data.tool&&!audit&&data.tool!=='task_status'){
+          try{
+            const task=JSON.parse(data.content[0].text);
+            if(task.id&&task.state&&task.approvalReason){
+              audit={decision:task.automatic?'automatic':task.state,reason:task.approvalReason.slice(0,1200)};
+            }
+          }catch{/* Some tools return plain text. */}
+        }
+        sendJson(res,code,response);
+        finish(code,code===200?'allow':'deny','skills',data.tool||'',audit);
       });
     return;
   }
@@ -231,7 +257,7 @@ const server = http.createServer((req, res) => {
   req.pipe(upstreamReq);
 });
 
-server.requestTimeout = 60_000;
+server.requestTimeout = skills ? 610_000 : 60_000;
 server.headersTimeout = 15_000;
 server.keepAliveTimeout = 65_000;
 

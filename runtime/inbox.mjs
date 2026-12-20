@@ -10,7 +10,7 @@ function limit(name,allowed=types){
   const ext=name.split('.').pop().toLowerCase();
   return ['md','txt','csv'].includes(ext)?65536:allowed.has(ext)?16777216:0;
 }
-export function entries(root=inbox,recursive=process.env.MUSE_TREE==='1',allowed=types){
+export function entries(root=inbox,recursive=process.env.MUSE_TREE==='1',allowed=types,transferLimit=0){
   const results=[];
   let count=0;
   function visit(dir,depth){
@@ -23,9 +23,12 @@ export function entries(root=inbox,recursive=process.env.MUSE_TREE==='1',allowed
       const stat=lstatSync(join(root,name),{throwIfNoEntry:false});
       if(!stat)continue;
       if(stat.isDirectory()&&recursive&&depth<5){visit(name,depth+1);continue}
-      if(!stat.isFile()||stat.nlink!==1||!name.includes('.')||!limit(base,allowed)||stat.size>limit(base,allowed))continue;
+      if(!stat.isFile()||stat.nlink!==1)continue;
+      if(transferLimit){
+        if(stat.size>transferLimit||/\.(pem|key|pfx|p12|kdbx)$/i.test(base))continue;
+      }else if(!name.includes('.')||!limit(base,allowed)||stat.size>limit(base,allowed))continue;
       const id=createHash('sha256').update([root,name,stat.ino,stat.size,stat.mtimeMs].join(':')).digest('hex').slice(0,16);
-      results.push({name,id,bytes:stat.size,ino:stat.ino});
+      results.push({name,id,bytes:stat.size,ino:stat.ino,...(transferLimit?{modified:stat.mtimeMs}:{})});
     }
   }
   visit('',0);
