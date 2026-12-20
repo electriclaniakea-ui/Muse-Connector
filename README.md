@@ -34,7 +34,17 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 内置文件工具按项目目录限制访问范围。项目 Python、PowerShell 和本地 MCP 服务使用当前 Windows 用户权限，可能访问项目外文件和网络。所有旁聊共享桌面端当前选中的项目和权限。
 
 <a id="install"></a>
-## 推荐方式 · 双击安装
+## Windows x64 安装
+
+从 [GitHub Releases](https://github.com/electriclaniakea-ui/Muse-Connector/releases/latest) 下载 Windows x64 的 EXE，核对发布页的 SHA-256 后运行。当前安装包未签名。安装不会自动启动程序。
+
+1. 在准备好切换时断开旧版。两版共用 4097 端口，安装版单独保存项目和口令。
+2. 从开始菜单打开 **Muse Connector Release**。按提示生成口令，存到密码管理器，只在 Muse 官方凭据窗口使用。登录 Tailscale 并确认私网转发。项目 Python 可按需安装。
+3. 在 Muse 中绑定安装版凭据，先选择只读测试项目验证。需要重新检查时，退出发行版再打开 **Muse Connector 配置**。
+
+安装版配置位于 `%LOCALAPPDATA%\MuseConnectorRelease` 和 `%APPDATA%\MuseConnectorReleaseDesktop`。卸载会保留这些数据。以下手动命令和口令路径仅适用于源码版。
+
+## 源码版 · Install.cmd
 
 1. 在 Windows x64 上完整解压 GitHub 项目，关闭旧版桌面端，双击根目录的 **Install.cmd**。建议放在自己有写权限的长期目录。安装期间保持网络连接。
 2. 向导检查 Node.js、npm、Electron 和审批组件，准备项目 Python。缺少 Node.js、uv 或 Tailscale 时会询问是否通过 WinGet 安装，输入 y 确认，直接回车跳过。系统可能要求确认安装或登录。若新程序尚未进入 PATH，请重新打开安装向导。

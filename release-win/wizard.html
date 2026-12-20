@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Muse Connector · 连接配置</title>
+<style>
+body{margin:32px;background:#f5f7fa;color:#192e39;font:14px/1.6 "Microsoft YaHei UI"}small{color:#006a68;font-weight:bold;letter-spacing:2px}h1{margin:5px 0;font-size:25px}p{color:#536678}section{background:white;border-radius:16px;padding:8px 18px}div{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #edf1f2}b{min-width:105px}span{flex:1}button{border:0;border-radius:8px;color:#006864;background:#e3f2ef;padding:9px 12px;cursor:pointer;font:inherit}button:disabled{opacity:.5;cursor:default}footer{display:flex;justify-content:space-between}#start{background:#006864;color:white}input{width:98%;font:14px monospace}#note{min-height:24px;color:#874200}
+</style>
+<small>MUSE CONNECTOR　/　01</small><h1>检查本机连接</h1><p>先保存口令。网络尚未就绪时，可以先进入本地项目。</p>
+<section>
+<div><b>本机端口 4097</b><span id="port"></span></div>
+<div><b>连接口令</b><span id="token"></span><button id="generate" hidden>生成口令</button></div>
+<aside hidden>仅显示一次，请复制到密码管理器。只在 Muse 凭据窗口使用。<input readonly><button id="save">已保存，确认使用</button></aside>
+<div><b>Tailscale</b><span id="network"></span><button id="download" hidden>前往官网下载</button></div>
+<div><b>私网转发</b><span id="serve"></span><button id="enable" hidden>配置转发</button></div>
+<div><b>Python</b><span id="python"></span><button id="install">联网安装</button></div>
+</section><p>从 Tailscale Serve 获取 HTTPS 地址，在 Muse 中绑定新口令。可从开始菜单重新打开配置。</p>
+<p id="note" role="status"></p><footer><button id="refresh">重新检测</button><button id="start" disabled>进入工作区 →</button></footer>
+<script>
+const $=id=>document.getElementById(id),buttons=[...document.querySelectorAll('button')]
+let ready=false
+async function act(a){
+ buttons.forEach(b=>b.disabled=true)
+ $('note').textContent=a==='python'?'正在安装，请保持窗口打开…':'正在检查…'
+ try{
+ const {s,error,secret,started}=await window.setup.request(a)
+ if(started)return
+ $('note').textContent=error||''
+ if(secret){document.querySelector('aside').hidden=false;document.querySelector('input').value=secret;$('generate').hidden=true}
+ if(s){
+ for(const k in s)$(k).textContent=s[k]
+ if(s.token==='已保存'){document.querySelector('input').value='';document.querySelector('aside').hidden=true}
+ $('generate').hidden=s.token!=='待创建'||!document.querySelector('aside').hidden
+ $('download').hidden=!s.network.startsWith('未安装')
+ $('enable').hidden=s.serve!=='未配置'||s.port!=='可用'
+ $('install').hidden=s.python==='已安装'
+ ready=s.port==='可用'&&s.token==='已保存'
+ }
+ }catch{$('note').textContent='检测失败，请重试。'}finally{buttons.forEach(b=>b.disabled=false);$('start').disabled=!ready}
+}
+for(const b of buttons)b.onclick=()=>act(({enable:'serve',install:'python'})[b.id]||b.id)
+act('refresh')
+</script></html>

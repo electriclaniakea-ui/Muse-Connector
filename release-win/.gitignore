@@ -1,0 +1,11 @@
+/stage/
+/tools/
+/verify/
+/test-profile/
+/*.exe
+/*.log
+
+/stage-next/
+/verify-next/
+/profile-next/
+
