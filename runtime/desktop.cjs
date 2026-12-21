@@ -191,6 +191,17 @@ app.whenReady().then(async()=>{
         send('network',require('./connection-settings/index.cjs').parseStatus(status,serve));
       });return;
     }
+    if(action==='openWorkspace'){
+      let exe
+      try{exe=require('./workspace-launch.cjs').resolveWorkspace(app.isPackaged)}
+      catch(err){console.error(err.message);send('notice','工作桌面编译失败，请检查 v7 源码和 .NET Framework 4.8。');return}
+      if(test){if(fs.existsSync(exe))console.log('PASS workspace local action');return}
+      const proc=require('node:child_process').spawn(exe,[],{cwd:path.dirname(exe),windowsHide:false,stdio:'ignore'})
+      proc.on('error',()=>send('notice','工作桌面启动失败，请检查安装文件。'))
+      proc.on('exit',code=>{if(code)send('notice','工作桌面已在运行或启动失败，请查看系统托盘。')})
+      proc.unref()
+      return
+    }
     if(action==='openLogs'){if(!test)shell.openPath(path.join(__dirname,'../gateway/logs'));return}
     if(action==='copyEndpoint'){
       let url;try{url=require('./connection-settings/index.cjs').normalizeUrl(value)}catch{return send('notice','请检查地址。')}
@@ -303,6 +314,7 @@ app.whenReady().then(async()=>{
       const response=await fetch(base+'catalog',{redirect:'error',headers:{Authorization:'Bearer '+token}});
       const result=await response.json();
       const ui=js=>local.executeJavaScript(js);
+      await ui("document.getElementById('openWorkspace').click()")
       console.log('ready event',response.status,result.tools.length,result.mode);
       if(process.argv.includes('--project-only')){
         projects.current().history=[{name:'fixture',state:'saved',at:Date.now()}];
