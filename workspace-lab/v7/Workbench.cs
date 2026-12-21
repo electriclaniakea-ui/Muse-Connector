@@ -22,6 +22,9 @@ sealed class Workbench:Form {
   var stats=new Label{AutoSize=true,Padding=new Padding(0,15,0,15)};
   flow.Controls.Add(stats);
   Action refresh=()=>stats.Text=SessionStats.Summary((uint)Process.GetCurrentProcess().SessionId);
+#if RPC_RDP
+  Add(flow,"管理 Muse 屏幕共享",()=>new ShareWindow().Show(this));
+#endif
   Add(flow,"刷新会话状态",refresh);
   Add(flow,"打开记事本",()=>Launch(Path.Combine(Environment.SystemDirectory,"notepad.exe")));
   Add(flow,"选择本地应用…",()=>{

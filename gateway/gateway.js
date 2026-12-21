@@ -17,9 +17,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const ROOT = __dirname;
+const customSkills={items:[]};
 const mcpConfig=process.send&&process.argv.includes('--desktop-mcp')
-  ?new Promise(resolve=>process.once('message',m=>resolve(m?.servers||[]))):Promise.resolve([]);
-let skills = process.argv.includes('--skills') ? import('../runtime/bridge.mjs').then(async m=>m.connect(process.argv.includes('--inbox'),process.send?delivery=>process.send({delivery}):null,await mcpConfig)).catch(()=>null) : null;
+  ?new Promise(resolve=>process.once('message',m=>{customSkills.items=m?.customSkills||[];resolve(m?.servers||[])})):Promise.resolve([]);
+let skills = process.argv.includes('--skills') ? import('../runtime/bridge.mjs').then(async m=>m.connect(process.argv.includes('--inbox'),process.send?delivery=>process.send({delivery}):null,await mcpConfig,undefined,customSkills)).catch(()=>null) : null;
 const direct = process.argv.includes('--direct');
 const sample = path.join(process.env.LOCALAPPDATA, 'MuseConnector', 'direct-test.txt');
 if (direct && !fs.existsSync(sample)) {
@@ -284,11 +285,13 @@ if(process.send&&skills)process.on('message',async msg=>{
         await old.close();
       }else if(msg.update==='reload'){
         Object.assign(process.env,msg.env);
+        customSkills.items=msg.customSkills||[];
         const m=await import('../runtime/bridge.mjs');
-        const next=await m.connect(true,delivery=>process.send({delivery}),msg.servers);
+        const next=await m.connect(true,delivery=>process.send({delivery}),msg.servers,undefined,customSkills);
         resumeBridge(next);
         resumeBridge=null;
       }else if(msg.update==='skills'){
+        customSkills.items=msg.customSkills||[];
         process.env.MUSE_ENABLED=JSON.stringify(msg.enabled);
         await (await skills).refreshSkills(msg.enabled);
       }

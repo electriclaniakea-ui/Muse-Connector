@@ -23,7 +23,7 @@ const presets={
  '全部关闭':[]
 };
 const names={'sheet-report':'Excel 分组图表报告','study-guide':'课程复习提纲','workspace-review':'资料整理','sales-check':'演示订单','paper-notes':'论文精读','office-review':'文档核对','table-review':'表格检查'};
-function scan(){
+function scan(sources=[]){
  const list=[];
  for(const [prefix,root] of [['',path.join(__dirname,'skills')],['agent-',path.join(os.homedir(),'.agents','skills')],['codex-',path.join(os.homedir(),'.codex','skills')]]){
    let dirs;
@@ -52,7 +52,7 @@ function scan(){
      }catch{}
    }
  }
- return list;
+ return sources.length?require('./skill-sources.cjs').scan(list,sources):list;
 }
 module.exports={scan,tools,presets};
 

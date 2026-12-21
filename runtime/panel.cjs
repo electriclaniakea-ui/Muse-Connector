@@ -26,13 +26,43 @@ window.addEventListener('DOMContentLoaded',()=>{
   let demo,model,editingKey,creating=false,folders=[],detected='';
   let globalSettings=true;
   const current=()=>model.projects[model.active]||{name:'',root:'',folders:[],threads:[],enabled:[],mode:'smart',servers:[]};
+  function drawSources(sources){
+    const host=$('skillSources')
+    host.hidden=$('addSkillSources').hidden=!globalSettings
+    host.replaceChildren()
+    if(!globalSettings)return
+    const info=document.createElement('small')
+    info.textContent='自定义来源 · '+sources.length+'　可多选单个技能或集合目录，自动查找五层子目录。'
+    host.append(info)
+    for(const item of sources){
+      const section=document.createElement('section')
+      const title=document.createElement('div'),meta=document.createElement('small')
+      title.textContent=item.root
+      title.className='sourceRoot'
+      meta.textContent=(item.enabled?'已发现 '+item.count+' 个技能':'已停用')+(item.error?' · '+item.error:'')
+      if(item.error)meta.style.color='#f3bc74'
+      const row=document.createElement('div')
+      row.className='sourceActions'
+      const remove=buttonLocal('移除',()=>{
+        remove.textContent='确认移除来源'
+        remove.onclick=()=>action('removeSkillSource',item.id)
+      })
+      remove.title='仅移除来源与关联，不删除磁盘文件'
+      const rescan=button('扫描','rescanSkillSource',item.id)
+      rescan.disabled=!item.enabled
+      row.append(button(item.enabled?'停用':'启用','toggleSkillSource',item.id),rescan,button('打开目录','openSkillSource',item.id),remove)
+      section.append(title,meta,row)
+      host.append(section)
+    }
+  }
   function renderAccess(){
     const data=model,p=current();
     $('editor').hidden=!globalSettings;
     $('refreshSkills').hidden=!globalSettings;
+    drawSources(data.skillSourceStatus||[]);
     $('libProject').textContent=globalSettings?'全局设置':creating?'创建后可配置项目权限':'项目设置 · '+p.name;
     $('skillHint').textContent=globalSettings?'这里列出本机发现的技能。请在项目中选择要提供给 Muse 的技能。':'仅勾选的技能会在此项目连接时提供给 Muse。';
-    $('mcpHint').textContent=globalSettings?'在此添加和维护共享服务，保存后到各项目中授权。测试连接使用当前项目的主目录。':'仅勾选的工具会在此项目连接时提供给 Muse。只读模式停用 MCP。';
+    $('mcpHint').textContent=globalSettings?'在此添加和维护共享服务，保存后到各项目中授权。测试连接使用当前项目的主目录。':'仅勾选项可用。只读停用，全部提问逐次审批，智能批准可限时授权，全部允许直接调用。';
           renderServers(globalSettings?data.catalog.map(server=>({...server,allowed:[]})):p.servers||[]);
       toolLabels={list_files:'查找文件',search_files:'检索文本',read_file:'读取资料',read_many:'批量读取',edit_files:'编辑文件',create_document:'新建文档',inspect_environment:'环境检查',run_python:'Python 计算',run_javascript:'JavaScript 计算',analyze_table:'分析表格',task_status:'查询进度'};
       const enabled=k=>p.enabled.includes(k);
@@ -385,8 +415,15 @@ window.addEventListener('DOMContentLoaded',()=>{
       }
       if(data.kind==='mcp'){
         $('reviewLabel').textContent='第三方 MCP　/　调用参数';
-        $('scope').textContent='目标 '+data.target+'。批准会启动或连接该服务并提交以下参数。可能修改文件或访问网络，文本和结构化结果将返回 Muse。';
+        $('scope').textContent='目标 '+data.target+'。批准会启动或连接该服务并提交以下参数。可能修改文件或访问网络，文本、图片和结构化结果将返回 Muse。';
         $('accept').textContent='批准调用一次';
+        $('reviewLabel').textContent='MCP　/　'+data.name;
+        $('rememberTerminal').hidden=data.grant!=='mcpTool';
+        if(data.grant==='mcpTool'){
+          $('rememberTerminal').disabled=false;
+          $('rememberTerminal').textContent='允许此工具 30 分钟';
+          $('scope').textContent+=' 限时授权覆盖本连接所有对话对此工具的不同参数，断开即失效。';
+        }
       }
       if(data.kind==='terminal'){
         $('reviewLabel').textContent=data.name+'　/　当前 Windows 用户权限';

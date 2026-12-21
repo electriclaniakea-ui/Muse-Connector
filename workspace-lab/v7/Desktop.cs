@@ -89,6 +89,11 @@ class ChildView:AxHost {
    return Reason(enabled,ok,id,error);
   }catch{return "缺少子会话接口";}
  }
+ internal static int ActiveChild(){
+  uint id;
+  if(!WTSGetChildSessionId(out id)||id==uint.MaxValue||SessionState(id)!=0||!HasLogin(id))return -1;
+  return (int)id;
+ }
  public static bool HasChild(){uint id;return WTSGetChildSessionId(out id)&&id!=uint.MaxValue;}
  public bool LoggedIn{get;private set;}
  public int? Disconnected{get;private set;}

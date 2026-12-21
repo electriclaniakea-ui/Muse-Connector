@@ -1,0 +1,5 @@
+.cache/
+windows-mcp/.venv/
+
+*/Muse-*.exe
+*/session.log

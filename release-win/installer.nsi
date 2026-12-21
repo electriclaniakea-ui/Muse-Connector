@@ -4,7 +4,7 @@ RequestExecutionLevel user
 !include FileFunc.nsh
 !include x64.nsh
 Name "Muse Connector"
-OutFile "Muse-Connector-Setup-1.1.0-x64.exe"
+OutFile "Muse-Connector-Setup-1.2.0-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Muse Connector Release"
 SetCompressor /SOLID zlib
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseConnectorRelease"
@@ -16,13 +16,20 @@ SetCompressor /SOLID zlib
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 Var verify
+!macro CheckDesktop mode
+  IfFileExists "$INSTDIR\bin\resources\app\MCP\${mode}\Muse-${mode}.exe" 0 +5
+  ClearErrors
+  FileOpen $9 "$INSTDIR\bin\resources\app\MCP\${mode}\Muse-${mode}.exe" a
+  IfErrors blocked
+  FileClose $9
+!macroend
 Function .onInit
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/VERIFY" $1
   IfErrors normal
   StrCpy $verify "yes"
-  StrCpy $INSTDIR "$EXEDIR\verify-110"
+  StrCpy $INSTDIR "$EXEDIR\verify-120"
   Goto check
 normal:
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Muse Connector Release"
@@ -33,6 +40,9 @@ check:
   IfErrors blocked
   FileClose $9
 noWorkspace:
+  !insertmacro CheckDesktop background
+  !insertmacro CheckDesktop light
+  !insertmacro CheckDesktop rdp
   IfFileExists "$INSTDIR\previous\*.*" blocked
   IfFileExists "$INSTDIR\incoming\*.*" blocked
   IfFileExists "$INSTDIR\bin\*.*" 0 ready
@@ -52,7 +62,7 @@ FunctionEnd
 Section
  SetOutPath "$INSTDIR\incoming"
  SetOverwrite off
- File /r "stage-110\*.*"
+ File /r "stage-120\*.*"
  SetOutPath "$INSTDIR"
  IfErrors failed
  IfFileExists "$INSTDIR\bin\*.*" 0 activate
@@ -79,7 +89,7 @@ installed:
  CreateShortcut "$SMPROGRAMS\Muse Connector Release.lnk" "$INSTDIR\bin\Muse Connector.exe"
  CreateShortcut "$SMPROGRAMS\Muse Connector 配置.lnk" "$INSTDIR\bin\Muse Connector.exe" "--configure"
  WriteRegStr HKCU "${KEY}" "DisplayName" "Muse Connector Release"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.1.0"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.2.0"
  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 done:
 SectionEnd

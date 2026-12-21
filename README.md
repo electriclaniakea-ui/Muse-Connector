@@ -44,11 +44,32 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 
 安装版配置位于 `%LOCALAPPDATA%\MuseConnectorRelease` 和 `%APPDATA%\MuseConnectorReleaseDesktop`。卸载会保留这些数据。以下手动命令和口令路径仅适用于源码版。
 
+安装版 1.2.0 已内置三个桌面 MCP。安装目录下的 `bin/resources/app/MCP/rdp/Muse-rdp.exe` 用于在子会话中开启共享。可选主桌面服务需退出发行版后运行 `bin/Install-Windows-MCP.cmd` 联网安装。项目默认不授权。
+
 ## 源码版 · Install.cmd
 
-完全退出旧版后双击 `Muse-Desktop.cmd`，在「本机桌面」点击「工作桌面」。源码版在程序缺失或源码更新时使用 .NET Framework 4.8 编译 v7，安装版使用随包程序。默认复用已有登录，精简新建仍属实验功能，无法连接时可使用后台控件。此入口仅供本机操作，不新增 Muse 云端工具。
+双击 `Muse-Desktop.cmd`，在「设置 → MCP」管理服务，在「项目 → MCP」勾选要给 Muse 的工具。源码版首次从 [MCP](MCP/) 注册三个 stdio 服务，默认无授权。桌面程序按需用 .NET Framework 4.8 编译。只读模式停用，全部提问逐次确认，全部允许直接调用已勾选项，智能批准可选择本连接同一工具授权 30 分钟（所有对话、不同参数）。断开连接会清除限时授权。安装版 1.2.0 同样支持这些功能。
 
-Muse 已回读确认更新 `local_muse_connector` 的源码版入口和生效条件，保留原审批及文件传输规则。精简新建仍不能保证跳过所有 Windows 自启项。
+| 工具前缀 | 操作 | 操作范围 |
+| --- | --- | --- |
+| mcp_background__ | start、scan、click、set、stop | 本机手选一个窗口。扫描返回按钮和非密码输入框，控件 ID 最长 60 秒，每次操作后重新扫描。 |
+| mcp_light__ | start、read、set、stop | 同一登录下的独立便签，单行最多 500 字，不提供通用应用桌面。 |
+| mcp_rdp__ | start、status、screenshot、click、type、stop | 仅本机 Windows 子会话，禁止自动切换至主屏。 |
+
+RDP 优先使用 mode=reuse 仅恢复已断开的登录。仅经用户确认才用 mode=compact 实验新建，Windows 仍可能启动自启程序。用户在本机完成登录，在子会话工作台点击「管理 Muse 屏幕共享」或在子会话中双击 MCP/rdp/Muse-rdp.exe，点击「开启共享」。status 返回 ready 后才请求截图。截图包含子会话整个主屏，先关闭敏感窗口。stop 断开连接，不注销。
+
+按 /v1/catalog 的参数调用 /v1/call，审批后用 task_status 查询 id。将完成结果的 output 解析为 JSON，再解析 text[0] 取得操作数据。截图用 image.base64 解码 JPEG，click 使用原图像素坐标，type 替换焦点非密码编辑框全文。两者都要传最近截图的 frame，单次有效 90 秒。操作后重新查看结果，失败不得自动重试。真实子会话的共享和 Muse 解图仍待联调。
+
+另有可选 windows_mcp，作用于当前主桌面，默认不授权。不得用作 RDP 的自动兜底。
+
+### 自定义 Skill 来源
+
+全局设置 → Skills → 添加文件夹。可以多选单个技能或集合，直接引用原目录。每份 SKILL.md 须有 YAML 头，包含 name 和 description。项目 → Skills 勾选后才会出现在该项目的 Muse 目录中。添加来源不会授予普通文件访问权限，脚本沿用项目审批规则。
+
+最多添加 32 个自定义来源。每个来源向下查找五层，遇到 SKILL.md 即停止下钻，跳过隐藏目录、依赖目录和目录链接。单文件上限 256 KiB，单来源最多扫描 4000 个目录、500 个技能和约 8 MiB 说明内容。不同路径的同名技能按来源区分。支持按来源扫描、停用、启用和移除。停用保留项目选择，移除清除该来源的授权，原文件不受影响。
+
+文件变更后自动刷新。目录失效或监测不可用时可点重新扫描。Muse 已在原联调会话更新并回读 local_muse_connector 的「技能发现与授权」，按实时目录中的 name 和 url 读取技能。已通过合成样例和隔离窗口验证，未使用用户私人技能进行云端测试。
+
 
 1. 在 Windows x64 上完整解压 GitHub 项目，关闭旧版桌面端，双击根目录的 **Install.cmd**。建议放在自己有写权限的长期目录。安装期间保持网络连接。
 2. 向导检查 Node.js、npm、Electron 和审批组件，准备项目 Python。缺少 Node.js、uv 或 Tailscale 时会询问是否通过 WinGet 安装，输入 y 确认，直接回车跳过。系统可能要求确认安装或登录。若新程序尚未进入 PATH，请重新打开安装向导。

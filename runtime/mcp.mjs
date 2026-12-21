@@ -47,9 +47,9 @@ async function open(raw,root){
  const c=parseConfig(raw);
  const client=new Client({name:'muse-connector',version:'1.0.0'});
  const conn=transport(c,root);
- const signal=AbortSignal.timeout(10000);
+ const signal=AbortSignal.timeout(c.type==='stdio'?30000:10000);
  try{
-   await client.connect(conn,{timeout:8000,signal});
+   await client.connect(conn,{timeout:c.type==='stdio'?25000:8000,signal});
    const tools=[];
    let cursor,pages=0;
    do{
@@ -82,7 +82,7 @@ export function registry(servers,root){
      if(!s.allowed.includes(tool.name))continue;
      const name='mcp_'+c.id+'__'+tool.name;
      if(routes.has(name))throw Error('duplicate');
-     const entry={name,description:'外部 MCP · 本机审批后用 mcp_result 查询。'+tool.description,inputSchema:tool.inputSchema};
+     const entry={name,description:'项目 MCP · 等待审批时用 task_status 查询。'+tool.description,inputSchema:tool.inputSchema};
      routes.set(name,{entry,c,tool});
    }
  }
@@ -93,9 +93,16 @@ export function registry(servers,root){
      if(!clients.has(c.id))clients.set(c.id,open(c,root));
      service=await clients.get(c.id);
      if(!service.tools.some(t=>t.name===tool.name&&t.hash===tool.hash))throw Error('changed');
-     const result=await service.client.callTool({name:tool.name,arguments:args},undefined,{timeout:30000});
-     const output=JSON.stringify({text:result.content.filter(x=>x.type==='text').map(x=>x.text),structuredContent:result.structuredContent});
-     if(Buffer.byteLength(output)>65536)return {state:'tooLarge'};
+     const result=await service.client.callTool({name:tool.name,arguments:args},undefined,{timeout:c.type==='stdio'?120000:30000});
+     const data={text:result.content.filter(x=>x.type==='text').map(x=>x.text),structuredContent:result.structuredContent};
+     const images=result.content.filter(x=>x.type==='image');
+     if(Buffer.byteLength(JSON.stringify(data))>65536||images.length>1)return {state:'tooLarge'};
+     if(images.length){
+       const {data:base64,mimeType}=images[0];
+       if(!['image/jpeg','image/png'].includes(mimeType)||base64.length>2400000||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))return {state:'tooLarge'};
+       data.image={base64,mimeType};
+     }
+     const output=JSON.stringify(data);
      return {state:result.isError?'error':'completed',output};
    }catch{
      clients.delete(c.id);
@@ -113,7 +120,7 @@ export function registry(servers,root){
      const validate=new AjvJsonSchemaValidator().getValidator(route.tool.inputSchema);
      if(!validate(args).valid)throw Error('invalid');
      const {c,tool}=route;
-     return {name:c.id+' / '+tool.name,body,target:c.type==='http'?c.url:c.command,execute:()=>invoke(route,args)};
+     return {name:c.id+' / '+tool.name,body,mcpKey:fingerprint([c,tool.name,tool.hash]),target:c.type==='http'?c.url:c.command,execute:()=>invoke(route,args)};
    },
    close:()=>Promise.allSettled([...clients.values()].map(async p=>(await p).client.close()))
  };

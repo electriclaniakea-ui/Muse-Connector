@@ -101,7 +101,11 @@ sealed class LightDesk : IDisposable {
  }
  void Release(){
   lock(gate){if(frame!=null)frame.Dispose();frame=null;}
+#if RPC_LIGHT
+  CloseDesktop(hdesk);
+#else
   if(!CloseDesktop(hdesk))ChildView.Log("scratchpad desktop handle not released");
+#endif
  }
 }
 

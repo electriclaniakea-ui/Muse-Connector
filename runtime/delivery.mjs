@@ -16,6 +16,7 @@ export function delivery(root,notify,tree=false,context={}){
   const records=new Map();
   // The token is returned only to the requesting call, never in shared task lists.
   const grants=new Map();
+  const mcpGrants=new Map();
   function covers(token,scopes){
     const grant=grants.get(token);
     return grant&&Date.now()<grant.expires&&scopes.every(scope=>grant.scopes.includes(scope));
@@ -142,7 +143,7 @@ export function delivery(root,notify,tree=false,context={}){
       const r=records.get(id);
       return r?{...reply(r),output:r.output,artifacts:r.artifacts}:{state:'unknown'};
     },
-    external({name,body,target,note,terminal,execute},plan={},kind='mcp'){
+    external({name,body,target,note,terminal,execute,mcpKey},plan={},kind='mcp'){
       check();
       if(terminal?.python&&revoking)throw Error('Pending');
       const sha256=hash(JSON.stringify([name,body,target,note,terminal?.taskToken]));
@@ -154,7 +155,12 @@ export function delivery(root,notify,tree=false,context={}){
       records.set(r.id,r);
       if(kind!=='terminal'){
         r.approvalReason=plan.reason||note||name;
-        return dispatch(r,{body,target,note:note||r.approvalReason},plan.auto);
+        const scoped=kind==='mcp'&&mcpKey&&context.mode==='smart'&&plan.mode==='smart';
+        const covered=scoped&&mcpGrants.get(mcpKey)>Date.now();
+        if(scoped)r.mcpKey=mcpKey;
+        if(covered)r.approvalReason='已授权此连接的同一 MCP 工具（30 分钟）';
+        else if(kind==='mcp'&&plan.auto)r.approvalReason='全部允许 · 项目已授权 MCP 工具';
+        return dispatch(r,{body,target,note:note||r.approvalReason,...(scoped?{grant:'mcpTool'}:{})},plan.auto||covered);
       }
       if(terminal?.python){
         const run=terminal.action==='run';
@@ -305,6 +311,8 @@ export function delivery(root,notify,tree=false,context={}){
           if(r.kind==='terminal'&&remember==='connection'&&context.mode==='all')trustedTerminalConnection=true;
           r.job=Promise.resolve(execution).then(({state,output})=>{
             if(r.state==='cancelled')return reply(r);
+            if(!closed&&state==='completed'&&r.mcpKey&&!r.automatic&&remember==='mcpTool'&&context.mode==='smart')
+              mcpGrants.set(r.mcpKey,Date.now()+1800000);
             r.output=output;
             return finish(r,state);
           },()=>finish(r,r.kind==='mcp'?'mcpFailed':'failed'));

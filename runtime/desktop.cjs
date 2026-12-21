@@ -91,7 +91,7 @@ function toggle(){
   const child=worker=fork(path.join(__dirname,'../gateway/gateway.js'),['--skills','--inbox','--desktop-mcp'],{
     execPath:'node.exe',windowsHide:true,silent:true,env:{...process.env,...(smokeAppData?{LOCALAPPDATA:smokeAppData}:{}),MUSE_PROJECT:projects.current().root,MUSE_FOLDERS:JSON.stringify(projects.current().folders),MUSE_MODE:projects.current().mode,MUSE_BACKUP:path.join(app.getPath('userData'),'.undo'),MUSE_ENABLED:JSON.stringify(projects.current().enabled),GATEWAY_PORT:test?smokePort:'4097'}});
   send('state','connecting');
-  child.send({servers:projects.servers().filter(s=>s.allowed.length).map(s=>({...s,tools:s.tools.filter(t=>s.allowed.includes(t.name))}))});
+  child.send({customSkills:projects.customSkills(),servers:projects.servers().filter(s=>s.allowed.length).map(s=>({...s,tools:s.tools.filter(t=>s.allowed.includes(t.name))}))});
   child.stdout.resume();child.stderr.resume();
   child.on('message',r=>{
     if(worker!==child)return;
@@ -140,7 +140,7 @@ app.whenReady().then(async()=>{
     closing=true;
     stopWorker().then(()=>{if(!win.isDestroyed())win.close()});
   });
-  win.on('closed',()=>{projects?.persist();if(!web.isDestroyed())web.close();app.quit()});
+  win.on('closed',()=>{projects?.dispose();projects?.persist();if(!web.isDestroyed())web.close();app.quit()});
   let busy=false;
   const threadWeb=checking&&test?{getURL:()=> 'https://muse.ai/',executeJavaScriptInIsolatedWorld:(...args)=>web.executeJavaScriptInIsolatedWorld(...args)}:web;
   let paused=null;
@@ -154,7 +154,20 @@ app.whenReady().then(async()=>{
       child.send({update,...extra});
     });
   }
-  projects=require('./projects.cjs')({test:test||checking,win,web:threadWeb,send,stop:async()=>{
+  const sourceActions=require('./skill-source-manager.cjs').actions
+  const queuedSources=new Set()
+  function onSkillChange(id){
+    if(closing||win.isDestroyed()||queuedSources.has(id))return
+    queuedSources.add(id)
+    function run(){
+      queuedSources.delete(id)
+      if(closing||win.isDestroyed())return
+      busy=true
+      change('autoSkillSource',id).catch(()=>send('notice','自动刷新失败，请重新扫描技能来源。')).finally(complete)
+    }
+    if(busy)deferred.push(run);else run()
+  }
+  projects=require('./projects.cjs')({test:test||checking,win,web:threadWeb,send,onSkillChange,stop:async()=>{
     if(!worker||worker.stopping)return;
     const child=worker;
     await updateWorker(child,'pause');
@@ -164,8 +177,8 @@ app.whenReady().then(async()=>{
   async function change(action,value){
     try{
       await projects.change(action,value);
-      if(worker&&!worker.stopping&&['setting','refreshSkills'].includes(action)&&projects.current())
-        await updateWorker(worker,'skills',{enabled:projects.current().enabled});
+      if(worker&&!worker.stopping&&(action==='setting'||sourceActions.includes(action))&&projects.current())
+        await updateWorker(worker,'skills',{enabled:projects.current().enabled,customSkills:projects.customSkills()});
     }finally{
       const child=paused;
       paused=null;
@@ -174,7 +187,7 @@ app.whenReady().then(async()=>{
         if(!p)await stopWorker();
         else{
           await updateWorker(child,'reload',{env:{MUSE_PROJECT:p.root,MUSE_FOLDERS:JSON.stringify(p.folders),MUSE_MODE:p.mode,MUSE_ENABLED:JSON.stringify(p.enabled)},
-            servers:projects.servers().filter(s=>s.allowed.length).map(s=>({...s,tools:s.tools.filter(t=>s.allowed.includes(t.name))}))});
+            customSkills:projects.customSkills(),servers:projects.servers().filter(s=>s.allowed.length).map(s=>({...s,tools:s.tools.filter(t=>s.allowed.includes(t.name))}))});
           send('state','online');
         }
       }
@@ -190,17 +203,6 @@ app.whenReady().then(async()=>{
       Promise.all([run(['status','--json']),run(['serve','status'])]).then(([status,serve])=>{
         send('network',require('./connection-settings/index.cjs').parseStatus(status,serve));
       });return;
-    }
-    if(action==='openWorkspace'){
-      let exe
-      try{exe=require('./workspace-launch.cjs').resolveWorkspace(app.isPackaged)}
-      catch(err){console.error(err.message);send('notice','工作桌面编译失败，请检查 v7 源码和 .NET Framework 4.8。');return}
-      if(test){if(fs.existsSync(exe))console.log('PASS workspace local action');return}
-      const proc=require('node:child_process').spawn(exe,[],{cwd:path.dirname(exe),windowsHide:false,stdio:'ignore'})
-      proc.on('error',()=>send('notice','工作桌面启动失败，请检查安装文件。'))
-      proc.on('exit',code=>{if(code)send('notice','工作桌面已在运行或启动失败，请查看系统托盘。')})
-      proc.unref()
-      return
     }
     if(action==='openLogs'){if(!test)shell.openPath(path.join(__dirname,'../gateway/logs'));return}
     if(action==='copyEndpoint'){
@@ -237,7 +239,7 @@ app.whenReady().then(async()=>{
     if(['accept','reject','rememberTerminal'].includes(action)){
       if(busy){send('reviewBusy');return}
       if(worker?.connected&&!worker.stopping&&pending&&pending.id===value&&!pending.running){
-        const remember=action==='rememberTerminal'&&pending.kind==='terminal'?pending.grant:undefined;
+        const remember=action==='rememberTerminal'&&['terminal','mcp'].includes(pending.kind)?pending.grant:undefined;
         if(action==='rememberTerminal'&&!remember)return;
         const approve=action!=='reject';
         dismissReview();
@@ -269,7 +271,7 @@ app.whenReady().then(async()=>{
       projects.change(action).catch(()=>send('threadNotice','网页暂时不可用，请输入标题收藏。'));
       return;
     }
-    if(['pickFolders','saveProject','saveConnection','refreshSkills'].includes(action)){
+    if(sourceActions.includes(action)||['pickFolders','saveProject','saveConnection','openSkillSource'].includes(action)){
       busy=true;
       change(action,value).catch(e=>send(action==='saveProject'?'saveError':'notice',e.message)).finally(complete);return;
     }
@@ -287,8 +289,12 @@ app.whenReady().then(async()=>{
     if(action==='browser'&&!test)shell.openExternal('https://muse.ai/');
     if(action==='reload')web.loadURL('https://muse.ai/').catch(()=>{});
   });
+  await projects.updateSources().catch(()=>send('notice','技能来源启动扫描失败，请重新扫描。'))
+  const installLocal=!checking&&(!test||process.argv.includes('--local-mcp'));
+  const issues=installLocal?await projects.installLocal():[];
   await win.loadFile(path.join(__dirname,'panel.html'));
   projects.sync();
+  if(issues.length)send('notice','本地 MCP 未能注册，请检查服务配置或同名冲突：'+issues.join('、'));
   const load=web.loadURL(test?'about:blank':'https://muse.ai/').catch(e=>console.log(e.message));
   if(checking)return require('./check-threads.cjs')({web,local,win,load});
   if(test){
@@ -314,7 +320,30 @@ app.whenReady().then(async()=>{
       const response=await fetch(base+'catalog',{redirect:'error',headers:{Authorization:'Bearer '+token}});
       const result=await response.json();
       const ui=js=>local.executeJavaScript(js);
-      await ui("document.getElementById('openWorkspace').click()")
+      if(installLocal){
+        const expected=require('../MCP/catalog.cjs').configs.map(s=>s.id);
+        if(projects.servers().length!==expected.length||projects.servers().some(s=>s.allowed.length)||result.tools.some(t=>/^mcp_(background|light|rdp)__/.test(t.name)))throw Error('unexpected desktop grants');
+        const waitUI=async expr=>{
+          for(let i=0;i<80;i++){if(await ui(expr))return;await new Promise(resolve=>setTimeout(resolve,50))}
+          throw Error(expr)
+        };
+        await ui("document.getElementById('library').click()");
+        await waitUI('!libraryPage.hidden');
+        await ui('document.querySelector("#tabs [data-tab=mcp]").click()');
+        await waitUI('serverList.querySelectorAll("details").length==='+expected.length+' && !serverList.querySelector("input")');
+        await ui('projects.querySelector(".chosen").click()');
+        await waitUI('!projectEditor.hidden');
+        await ui('document.querySelector("#tabs [data-tab=mcp]").click()');
+        await waitUI('serverList.querySelectorAll("input").length==='+projects.servers().reduce((n,s)=>n+s.tools.length,0)+' && !serverList.querySelector("input:checked")');
+        await ui('document.getElementById("done").click()');
+        await waitUI('libraryPage.hidden');
+        console.log('PASS settings + project MCP lists, no project grants',expected.join(','));
+
+      }
+      if(process.argv.includes('--skill-sources')){
+        try{await require('./skill-source-smoke.cjs')(ui,projects.current().root,base,token)}
+        catch(e){console.error(e.message);app.exit(1);return}
+      }
       console.log('ready event',response.status,result.tools.length,result.mode);
       if(process.argv.includes('--project-only')){
         projects.current().history=[{name:'fixture',state:'saved',at:Date.now()}];

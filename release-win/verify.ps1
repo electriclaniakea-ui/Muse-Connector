@@ -1,12 +1,12 @@
 ﻿$ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
-if(Test-Path -LiteralPath .\verify-110){throw '验证目录已存在，请使用空的验证目录。'}
+if(Test-Path -LiteralPath .\verify-120){throw '验证目录已存在，请使用空的验证目录。'}
 if(Get-NetTCPConnection -LocalPort 19510 -State Listen -ErrorAction SilentlyContinue){throw "Test port in use"}
-$installer=Get-Item .\Muse-Connector-Setup-1.1.0-x64.exe
+$installer=Get-Item .\Muse-Connector-Setup-1.2.0-x64.exe
 $proc=Start-Process -FilePath $installer.FullName -ArgumentList '/S','/VERIFY' -WindowStyle Hidden -Wait -PassThru
 if($proc.ExitCode -ne 0){throw "Installer failed $($proc.ExitCode)"}
-$root=Join-Path $PWD 'verify-110\bin'
-$env:MUSE_SMOKE_PROFILE=Join-Path $PWD 'verify-110\profile'
+$root=Join-Path $PWD 'verify-120\bin'
+$env:MUSE_SMOKE_PROFILE=Join-Path $PWD 'verify-120\profile'
 $env:MUSE_SMOKE_PORT='19510'
 $env:LOCALAPPDATA=$env:MUSE_SMOKE_PROFILE
 $env:APPDATA=$env:MUSE_SMOKE_PROFILE
@@ -19,14 +19,14 @@ foreach($f in 'runtime\setup-python.ps1'){
 }
 & "$root\resources\app\node.exe" --version
 & "$root\resources\app\runtime\uv.exe" --version
-$p=Start-Process -FilePath "$root\Muse Connector.exe" -ArgumentList '--smoke','--project-only' -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput out.log -RedirectStandardError err.log
+$p=Start-Process -FilePath "$root\Muse Connector.exe" -ArgumentList '--smoke','--project-only','--local-mcp','--skill-sources' -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput out.log -RedirectStandardError err.log
 $out=Get-Content out.log -Raw
 $out
 if($p.ExitCode -ne 0 -or $out -notmatch 'ready event 200' -or $out -notmatch 'PASS close stops connected worker'){
  Get-Content err.log -Tail 10
  throw 'Smoke failed'
 }
-if($out -notmatch 'PASS workspace local action'){throw 'Workspace button failed'}
+if($out -notmatch 'PASS settings \+ project MCP lists' -or $out -notmatch 'PASS UI source discovery'){throw 'MCP or Skill UI failed'}
 & "$root\resources\app\node.exe" .\verify-workspace.cjs "$root\resources\app"
 if($LASTEXITCODE){throw 'Workspace validation failed'}
 Get-FileHash $installer.FullName | Format-List

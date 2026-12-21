@@ -102,10 +102,17 @@
 #deleteMessage{color:#ffdbcf}
 #libraryPage.global #skills label,#libraryPage.global #serverList label{cursor:default}
 #libraryPage.global #skills label:hover,#libraryPage.global #serverList label:hover{border-color:#454951}
+#skillSources .sourceRoot{font-weight:600;word-break:break-all}
+#skillSources section{margin:8px 0;padding:12px;background:#24292f;border:1px solid #454951;border-radius:10px}
+#skillSources small{display:block;line-height:1.55;margin:5px 0;color:#b6c6c4}
+#skillSources .sourceActions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#skillSources button{font-size:13px;padding:5px 10px}
+#skillSources button:last-child{margin-left:auto;color:#ffa9a0}
+#addSkillSources{background:#a4e7c9;color:#102c21}
 </style><aside><header><span>◈</span>Muse Connector</header><main><section><div class="row"><h3>项目</h3><button id="add">＋ 新建项目</button></div><div id="projects"></div>
 </section>
 <section><div class="row"><h3>项目侧对话</h3><button id="scan">＋ 关联旁聊</button></div><p id="feedback" role="status" style="color:#a4e7c9"></p><div id="pinned"></div><div id="picker" hidden><select aria-label="选择旁聊" id="choices"></select><input id="manual" placeholder="或输入旁聊完整标题" maxlength="256"><button id="pin">保存到本项目</button> <button id="cancel">取消</button></div></section>
-<section><div class="row"><h3>本机桌面</h3><button id="openWorkspace" title="打开工作桌面，默认仅恢复已有登录">工作桌面</button></div></section><section id="taskBox" data-help="后台运行的 Python 和 PowerShell 任务在这里显示。展开任务可看输出或停止执行。"><div class="row"><h3>后台任务</h3><small id="taskCount">空闲</small></div><div id="jobs"></div><div id="lastJobs"></div></section><section><div class="row"><h3>审批队列</h3><small id="queueCount">暂无请求</small></div><ol id="queueList"></ol></section>
+<section id="taskBox" data-help="后台运行的 Python 和 PowerShell 任务在这里显示。展开任务可看输出或停止执行。"><div class="row"><h3>后台任务</h3><small id="taskCount">空闲</small></div><div id="jobs"></div><div id="lastJobs"></div></section><section><div class="row"><h3>审批队列</h3><small id="queueCount">暂无请求</small></div><ol id="queueList"></ol></section>
 <section><h3>审批模式</h3><select id="mode" aria-label="审批模式"><option value="all">全部允许</option><option value="smart" selected>智能批准</option><option value="ask">全部提问</option><option value="read">只读</option></select><button hidden id="revokeDiagnosis" style="width:100%">撤销只读诊断授权</button><button hidden id="revokePython" style="width:100%">结束 Python 会话</button></section>
 </main>
 <footer><button id="review" hidden>查看待审批内容</button><div id="state">工具未启动</div><button id="toggle">连接本机工具</button><div class="actions"><button id="copy" title="复制通用协作偏好，粘贴到 Muse 对话">复制指令</button> <button id="reload">刷新</button> <button id="browser">浏览器打开</button></div><div id="helpBox"><p id="note" role="status"></p><div id="hint">悬停或聚焦左侧控件查看说明</div></div><button id="library">⚙　设置</button></footer></aside><div id="libraryPage" hidden>
@@ -138,6 +145,6 @@
 <button id="mcpSave">测试连接并保存</button></details><div id="serverList"></div></section>
 </div><div data-page="skills">
 <input id="filter" type="search" placeholder="搜索技能名称、用途或来源">
-<div class="row"><h2 id="skillTitle">Skills</h2><button id="refreshSkills">重新扫描</button></div><p id="skillHint"></p><p>开启后 Muse 可读取说明和参考资料、复制模板，并按项目审批模式运行 Python 或 PowerShell 脚本。脚本拥有本机用户权限。</p><div id="skills"></div>
+<div class="row"><h2 id="skillTitle">Skills</h2><button id="addSkillSources">＋ 添加文件夹</button><button id="refreshSkills">重新扫描</button></div><div id="skillSources" style="overflow-wrap:anywhere"></div><p id="skillHint"></p><p>开启后 Muse 可读取说明和参考资料、复制模板，并按项目审批模式运行 Python 或 PowerShell 脚本。脚本拥有本机用户权限。</p><div id="skills"></div>
 </div></div><dialog id="reviewPage" hidden aria-labelledby="draftTitle"><div id="reviewHeader" class="row" tabindex="-1" autofocus><strong id="requestCount">本机审批</strong><small id="reviewLabel"></small><button id="expandReview">展开详情</button></div><div id="previewScroll"><div id="riskSummary" hidden></div><h2 id="draftTitle"></h2><p id="draftPath"></p><p id="scope"></p><pre id="diff" hidden></pre><small id="full" hidden>修改后全文</small><img id="chart" alt="分组汇总图" hidden style="max-width:100%"><pre id="bodyPreview"></pre></div><div id="grantWarning" hidden></div><div id="decision"><button id="accept">批准本次新建</button><button id="reject">拒绝</button><button id="rememberTerminal" hidden>记住终端授权</button><button id="stopTerminal" hidden>停止终端</button><button id="later">稍后处理</button></div></dialog></html>
 

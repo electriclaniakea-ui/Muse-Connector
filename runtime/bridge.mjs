@@ -7,17 +7,17 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import guide from './guide.cjs';
 import library from './library.cjs';
 import {fileURLToPath} from 'node:url';
-export async function connect(inbox=false,notify=null,servers=[],context={mode:process.env.MUSE_MODE,backup:process.env.MUSE_BACKUP}){
+export async function connect(inbox=false,notify=null,servers=[],context={mode:process.env.MUSE_MODE,backup:process.env.MUSE_BACKUP},custom={items:[]}){
   const {mode}=context;
   if(mode&&!context.root&&process.env.MUSE_FOLDERS){
     const folders=JSON.parse(process.env.MUSE_FOLDERS);
     if(folders[0]!==process.env.MUSE_PROJECT)throw Error('Invalid primary directory');
     if(folders.length>1){
       const {workspace}=await import('./workspace.mjs');
-      return workspace(folders,(root,i,report)=>connect(inbox,report,i?[]:servers,{...context,root}),notify);
+      return workspace(folders,(root,i,report)=>connect(inbox,report,i?[]:servers,{...context,root},custom),notify);
     }
   }
-  const scan=()=>new Map(library.scan().map(({name,description,body,root})=>{
+  const scan=()=>new Map([...custom.items,...library.scan()].map(({name,description,body,root})=>{
     const url='/v1/skills/'+name;
     return [url,{meta:{name,description,url},body,root}];
   }));

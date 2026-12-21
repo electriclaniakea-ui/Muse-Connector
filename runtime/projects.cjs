@@ -1,16 +1,16 @@
 const {app,dialog,shell}=require('electron');
 const fs=require('node:fs'),path=require('node:path');
-module.exports=function setup({test,send,win,web,stop}){
+module.exports=function setup({test,send,win,web,stop,onSkillChange}){
  const {normalize,update}=require('./project-model/index.cjs');
  const {normalizeUrl}=require('./connection-settings/index.cjs');
  const picked=new Set();
  const library=require('./library.cjs');
  const {bundle}=require('./skill-bundle/index.mjs');
  const scanSkills=()=>library.scan().filter(s=>s.name!=='sales-check').map(({body,root,...meta})=>{
-   try{return {...meta,resources:bundle(root).list()}}
-   catch{return {...meta,resources:null}}
+   try{return {...meta,root,resources:bundle(root).list()}}
+   catch{return {...meta,root,resources:null}}
  });
- let available=scanSkills();
+ let defaults=scanSkills(),available=defaults.map(({root,...item})=>item);
  const options={manual:require('./guide.cjs').manual,demo:{id:'demo',type:'stdio',command:path.join(process.env.ProgramFiles,'nodejs','node.exe'),args:[path.join(__dirname,'mcp-demo.mjs')]},available};
  const file=path.join(app.getPath('userData'),'projects.json');
  const make=root=>({root,grants:{},mode:'smart',threads:[],enabled:available.filter(s=>s.source==='内置'&&s.name!=='sales-check').map(s=>s.name)});
@@ -26,6 +26,13 @@ module.exports=function setup({test,send,win,web,stop}){
    p.enabled=p.enabled.filter(k=>!Object.hasOwn(library.tools,k)&&k!=='sales-check');
  }
  const current=()=>model.projects[model.active];
+ const sources=require('./skill-source-manager.cjs').manager(model,onSkillChange||(()=>{}));
+ async function updateSources(action='refreshSkills',id,folders){
+   await sources.update(action,id,folders);
+   if(action==='refreshSkills')defaults=scanSkills();
+   Object.assign(options,sources.combine(defaults));
+   available=options.available;
+ }
  const persist=()=>{
    if(!test){
      fs.writeFileSync(file+'.tmp',JSON.stringify(model));
@@ -78,7 +85,19 @@ module.exports=function setup({test,send,win,web,stop}){
  }
  async function change(action,value){
    const p=current();
-   if(action==='refreshSkills'){available=options.available=scanSkills();sync();send('notice','已重新扫描本机技能。');return}
+   if(action==='openSkillSource'){if(!test&&await shell.openPath(sources.folder(value)))throw Error('无法打开来源目录');return}
+   if(require('./skill-source-manager.cjs').actions.includes(action)){
+     let folders=[]
+     if(action==='addSkillSources'){
+       const result=test?{filePaths:[p.root]}:await dialog.showOpenDialog(win,{title:'选择技能或技能集合目录',properties:['openDirectory','multiSelections']})
+       if(result.canceled)return
+       folders=result.filePaths
+     }
+     await updateSources(action,value,folders)
+     sync()
+     if(action!=='autoSkillSource')send('notice','技能来源已更新。请在项目中勾选需要的技能。')
+     return
+   }
    if(!p&&!['saveProject','pickFolders','saveConnection','mcpSave','mcpDelete'].includes(action))return;
    if(action==='folder'){await shell.openPath(p.root);return}
    if(action==='scan'){
@@ -176,5 +195,10 @@ module.exports=function setup({test,send,win,web,stop}){
    }
    sync();
  }
- return {change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
+ async function installLocal(){
+   const {install}=require('../MCP/catalog.cjs');
+   const {discover}=await import('./mcp.mjs');
+   return install(model,discover,current()?.root);
+ }
+ return {installLocal,updateSources,customSkills:sources.approved,dispose:sources.close,change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
 };

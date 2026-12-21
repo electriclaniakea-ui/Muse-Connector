@@ -3,7 +3,7 @@ fs.mkdirSync(p.join(__dirname,'profile-next'),{recursive:true})
 const profile=fs.mkdtempSync(p.join(__dirname,'profile-next','case-'))
 app.setPath('userData',profile)
 process.env.LOCALAPPDATA=profile
-const base=p.join(__dirname,'verify-110/bin/resources/app')
+const base=p.join(__dirname,'verify-120/bin/resources/app')
 const checks=require(p.join(base,'checks.cjs'))
 assert.match(checks.portState(' TCP    0.0.0.0:4097  0.0.0.0:0 LISTENING 231'),/231/)
 assert.equal(checks.portState(' TCP 127.0.0.1:40970 0.0.0.0:0 LISTENING 421'),'可用')

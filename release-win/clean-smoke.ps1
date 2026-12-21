@@ -1,7 +1,7 @@
 ﻿# Only on a disposable Windows VM, with the candidate installer beside this script.
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$exe=Get-Item .\Muse-Connector-Setup-1.1.0-x64.exe
+$exe=Get-Item .\Muse-Connector-Setup-1.2.0-x64.exe
 $program=Join-Path $env:LOCALAPPDATA 'Programs\Muse Connector Release'
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseConnectorRelease'
 $profile=Join-Path $env:LOCALAPPDATA 'MuseConnectorRelease'
@@ -12,7 +12,7 @@ if($env:MUSE_DISPOSABLE_VM -ne 'YES'){throw 'Requires MUSE_DISPOSABLE_VM=YES on 
 $env:Path="$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 function Install-Candidate {
  $proc=Start-Process -FilePath $exe.FullName -ArgumentList '/S' -PassThru -Wait -WindowStyle Hidden
- if($proc.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '1.1.0'){throw 'Install failed'}
+ if($proc.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '1.2.0'){throw 'Install failed'}
  foreach($f in 'bin\Muse Connector.exe','bin\resources\app\wizard.cjs','Uninstall.exe'){
   if(!(Test-Path -LiteralPath (Join-Path $program $f))){throw $f}
  }
