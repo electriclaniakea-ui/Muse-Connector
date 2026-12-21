@@ -4,7 +4,7 @@ RequestExecutionLevel user
 !include FileFunc.nsh
 !include x64.nsh
 Name "Muse Connector"
-OutFile "Muse-Connector-Setup-1.0.1-x64.exe"
+OutFile "Muse-Connector-Setup-1.1.0-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Muse Connector Release"
 SetCompressor /SOLID zlib
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseConnectorRelease"
@@ -22,11 +22,17 @@ Function .onInit
   ${GetOptions} $0 "/VERIFY" $1
   IfErrors normal
   StrCpy $verify "yes"
-  StrCpy $INSTDIR "$EXEDIR\verify-next"
+  StrCpy $INSTDIR "$EXEDIR\verify-110"
   Goto check
 normal:
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Muse Connector Release"
 check:
+  IfFileExists "$INSTDIR\bin\resources\app\workspace\Muse-Workspace.exe" 0 noWorkspace
+  ClearErrors
+  FileOpen $9 "$INSTDIR\bin\resources\app\workspace\Muse-Workspace.exe" a
+  IfErrors blocked
+  FileClose $9
+noWorkspace:
   IfFileExists "$INSTDIR\previous\*.*" blocked
   IfFileExists "$INSTDIR\incoming\*.*" blocked
   IfFileExists "$INSTDIR\bin\*.*" 0 ready
@@ -39,14 +45,14 @@ check:
   FileClose $9
   Goto ready
 blocked:
-  MessageBox MB_OK "发行版正在运行、目录未知或安装未完成，请检查安装目录。未覆盖任何文件。" /SD IDOK
+  MessageBox MB_OK "发行版或工作桌面正在运行、目录未知或安装未完成，请检查安装目录。未覆盖任何文件。" /SD IDOK
   Abort
 ready:
 FunctionEnd
 Section
  SetOutPath "$INSTDIR\incoming"
  SetOverwrite off
- File /r "stage-next\*.*"
+ File /r "stage-110\*.*"
  SetOutPath "$INSTDIR"
  IfErrors failed
  IfFileExists "$INSTDIR\bin\*.*" 0 activate
@@ -73,7 +79,7 @@ installed:
  CreateShortcut "$SMPROGRAMS\Muse Connector Release.lnk" "$INSTDIR\bin\Muse Connector.exe"
  CreateShortcut "$SMPROGRAMS\Muse Connector 配置.lnk" "$INSTDIR\bin\Muse Connector.exe" "--configure"
  WriteRegStr HKCU "${KEY}" "DisplayName" "Muse Connector Release"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.0.1"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.1.0"
  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 done:
 SectionEnd
@@ -90,6 +96,4 @@ Section "Uninstall"
  RMDir "$INSTDIR"
 end:
 SectionEnd
-
-
 

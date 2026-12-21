@@ -1,4 +1,4 @@
-# Muse Connector 1.0.1 纯净 VM 手工测试清单
+# Muse Connector 1.1.0 纯净 VM 手工测试清单
 
 对象：全新 Windows x64 虚拟机（一次性、可快照回滚），仅测试本目录的安装包。
 前提：每个用例开始前打快照；只操作测试 VM，不碰真机。
@@ -8,13 +8,13 @@
 - [ ] 记录基线：`Get-ChildItem $env:LOCALAPPDATA\Programs`、`$env:APPDATA`、`$env:LOCALAPPDATA` 下无 Muse 相关目录；注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseConnectorRelease` 不存在。
 
 ## 1. 安装
-- [ ] 双击 `Muse-Connector-Setup-1.0.1-x64.exe`，欢迎页出现，提示「两个版本共用 4097，启动前先断开原版」。
+- [ ] 双击 `Muse-Connector-Setup-1.1.0-x64.exe`，欢迎页出现，提示「两个版本共用 4097，启动前先断开原版」。
 - [ ] 全程无 UAC 提权弹窗（应为当前用户级安装）。
 - [ ] 安装到 `%LOCALAPPDATA%\Programs\Muse Connector Release`，存在 `bin\Muse Connector.exe`、`Uninstall.exe`、`bin\resources\app\wizard.cjs`。
 - [ ] 桌面快捷方式「Muse Connector Release」、开始菜单两个快捷方式（主程序 + 「Muse Connector 配置」）均已创建。
-- [ ] 注册表项存在：DisplayName=`Muse Connector Release`、DisplayVersion=`1.0.1`、UninstallString 指向 `Uninstall.exe`。
+- [ ] 注册表项存在：DisplayName=`Muse Connector Release`、DisplayVersion=`1.1.0`、UninstallString 指向 `Uninstall.exe`。
 - [ ] 安装后不自动启动程序、不自动改网关、不安装 Python。
-- [ ] 「设置 → 应用」中出现 Muse Connector Release 1.0.1。
+- [ ] 「设置 → 应用」中出现 Muse Connector Release 1.1.0。
 
 ## 2. 升级保护
 - [ ] 发行版运行时安装应拒绝覆盖。退出后直接覆盖安装，检查 bin 已更新，previous 和 incoming 已清理。
@@ -67,5 +67,3 @@
 ## 10. 收尾
 - [ ] 全部用例结束后删除 VM 或回滚到基线快照；不把测试凭据、口令带到真机。
 - [ ] 记录失败项：步骤、现象、截图、是否可复现。
-
-
