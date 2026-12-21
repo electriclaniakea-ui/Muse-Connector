@@ -1,5 +1,199 @@
 # Muse Connector
 
+<a id="english"></a>
+
+**English** · [简体中文](#chinese)
+
+**Give Muse access to tools on your Windows PC.** Choose a project on your desktop and describe the task in a Muse conversation. Muse plans the work in the cloud, calls local tools, and checks the results. Generated files stay in your project folder.
+
+[Download for Windows x64](https://github.com/electriclaniakea-ui/Muse-Connector/releases/latest) · [Installation](#install-en) · [Connect Muse](#handoff-en) · [Permissions and privacy](#permissions-en)
+
+## Try it with a sales report
+
+Select a folder of monthly sales spreadsheets, enable project Python, and ask Muse to do the following.
+
+> Combine the stores’ Excel files into a quarterly report. Plot monthly sales, list any files with mismatched columns, and leave the originals untouched. Save the report in Muse-Output and check that the totals match the source files.
+
+Muse can list the files, process them with local Python, and reopen the report to verify the totals. You can review code before approving it, follow live output, or stop a running task.
+
+## Features
+
+| Feature | What you can do |
+| --- | --- |
+| Projects and side chats | Group 1–10 folders into a project and link related Muse conversations. |
+| Files and documents | Search files, read PDF and Office documents, preview text changes, and undo supported edits. |
+| Code and background tasks | Run offline calculations in isolated Python, process data with project Python, and run builds or tests with PowerShell. |
+| Skills and MCP | Manage sources and services globally, then choose which skills and tools each project exposes. |
+| Approvals and history | Choose an approval mode and review pending requests, completed work, and tool activity. |
+
+<a id="permissions-en"></a>
+## Permissions and privacy
+
+**Muse runs in the cloud.** The Windows app runs tools, manages processes, displays approvals, and saves files. Keep the app open and both sides connected through your private Tailscale network.
+
+Local processing can reduce the need to upload entire files. Content returned by read tools goes to Muse. Script output, errors, and requested screenshots may also reach the cloud. Start with an empty test folder in read-only mode.
+
+Built-in file tools respect project folder boundaries. Project Python, PowerShell, and local MCP servers run with your Windows user permissions and may access other folders and the network. **All side chats share the active project and its permissions.**
+
+<a id="install-en"></a>
+## Install on Windows x64
+
+Download the EXE from [GitHub Releases](https://github.com/electriclaniakea-ui/Muse-Connector/releases/latest). The installer is unsigned. Compare its SHA-256 checksum with the release notes before running it. Installation does not start the app automatically.
+
+1. Disconnect the old instance when ready to switch. The installed and source editions share port `4097` but keep separate projects and credentials.
+2. Open **Muse Connector Release** from the Start menu. Generate a token, save it in a password manager, and enter it only in Muse’s official credential dialog. Sign in to Tailscale and verify private forwarding. Project Python is optional.
+3. Bind the installed edition’s token in Muse. [Verify the connection](#handoff-en) with a read-only test project. To repeat setup, exit the app and open **Muse Connector 配置** from the Start menu.
+
+Uninstalling preserves data in `%LOCALAPPDATA%\MuseConnectorRelease` and `%APPDATA%\MuseConnectorReleaseDesktop`. The manual token commands below apply only to the source edition.
+
+## Desktop MCP services
+
+Version 1.2.0 includes three desktop services. Manage them in **Settings → MCP** and enable individual tools in **Project → MCP**. Projects grant no desktop access by default. The [source edition](MCP/) builds native helpers on demand with .NET Framework 4.8.
+
+| Tool prefix | Actions | Scope |
+| --- | --- | --- |
+| `mcp_background__` | start, scan, click, set, stop | Pick a window locally. Scan for buttons and non-password fields. IDs expire after 60 seconds. Scan again after each action. |
+| `mcp_light__` | start, read, set, stop | A separate scratchpad in the current session. One line, up to 500 characters. |
+| `mcp_rdp__` | start, status, screenshot, click, type, stop | A local Windows child session. Never switch automatically to the main desktop. |
+
+**Read only** disables MCP tools. **Always ask** prompts for each call. **Allow all** runs enabled tools directly. **Smart approval** lets you approve once or authorize the same tool for 30 minutes across all chats and argument values on the current connection. Disconnecting clears temporary grants.
+
+For RDP, prefer `mode=reuse` to resume a disconnected session. Experimental `mode=compact` creates a session with your confirmation and may trigger Windows startup apps. Sign in locally. In the child session, select **管理 Muse 屏幕共享** on the workbench or run `bin/resources/app/MCP/rdp/Muse-rdp.exe` from the installation directory (`MCP/rdp/Muse-rdp.exe` in a source checkout). Select **开启共享**. Wait for `status` to return `ready`. Close sensitive windows before requesting a screenshot of the child session’s entire primary display. `stop` disconnects without signing out.
+
+Use the schemas from `GET /v1/catalog` to call `POST /v1/call`. For pending requests, poll `task_status` with the original ID. Parse the completed `output` as JSON, then parse `text[0]` for action data. Decode `image.base64` as JPEG. A click uses original image coordinates. Typing replaces the entire focused non-password field. Both require the latest single-use `frame`, valid for 90 seconds. Verify the result before continuing and do not retry failures automatically. End-to-end RDP control and image decoding in Muse still need verification.
+
+The optional `windows_mcp` service operates on your **main desktop**. To install it, exit the installed edition and run `bin/Install-Windows-MCP.cmd` with an internet connection. Keep it disabled unless you need main desktop control. Never use it as an automatic RDP fallback.
+
+## Custom Skill sources
+
+In **Settings → Skills → Add folder**, select one or more skill folders or collections. Connector uses the original files in place. Each `SKILL.md` needs YAML front matter with `name` and `description`. Enable skills in **Project → Skills** to expose them to Muse. Adding a source grants no general folder access. Scripts follow project approval rules.
+
+- Add up to 32 custom sources. Discovery searches five levels deep, stops at each `SKILL.md`, and skips hidden directories, dependencies, and directory links.
+- Limits are 256 KiB per skill file and up to 4,000 directories, 500 skills, and approximately 8 MiB of instructions per source.
+- Skills with the same name in different locations remain distinct. Disabling a source preserves selections. Removing it clears its grants and leaves the files intact.
+- Changes refresh automatically. Rescan manually if monitoring is unavailable. Use the current catalog’s `name` and `url` for each skill.
+
+## Install from source with Install.cmd
+
+1. Extract the full repository into a writable folder on Windows x64. Close the old client, stay online, and double-click **Install.cmd**.
+2. Setup checks Node.js, npm, Electron, and approval components, then prepares project Python. If prompted to install Node.js, uv, or Tailscale through WinGet, type `y` to accept or press Enter to skip. Restart setup if PATH has not refreshed.
+3. Save the one-time token in a password manager before confirming. Setup preserves existing tokens. Skip manual token generation if the wizard has already created one.
+4. Sign in to Tailscale. Setup asks before enabling private Serve forwarding when no route exists. For existing routes, follow step 4 below.
+5. Type `y` to launch the app and locate [MUSE-SETUP.md](docs/MUSE-SETUP.md). Create the read-only project described in step 3, verify forwarding, and send only the setup document to Muse.
+
+If Python setup fails, you can still test file reads and rerun setup later. Follow your device’s script policies. From PowerShell in the repository root, the first command checks prerequisites without changing your setup. The second skips Python and leaves the app closed.
+
+```powershell
+.\setup.ps1 -CheckOnly
+.\setup.ps1 -SkipPython -NoLaunch
+```
+
+## Manual source setup
+
+### 1. Check prerequisites
+
+Use Windows x64 with a standard user account, [Node.js](https://nodejs.org/en/download) x64 24 or newer with npm (developed on 26.x), and [Tailscale](https://tailscale.com/download/windows). Sign in to your private network. Muse needs custom connectors, a credential vault, and a proxy that can reach your network. If unsure, send [MUSE-SETUP.md](docs/MUSE-SETUP.md) to Muse and ask for the capability check only.
+
+Clone or extract the repository and open PowerShell in the directory containing `Muse-Desktop.cmd`. Run all commands there.
+
+```powershell
+node --version
+npm.cmd --version
+tailscale version
+Test-Path .\Muse-Desktop.cmd
+```
+
+Expect three version numbers followed by `True`. If a command is missing, reopen PowerShell and check PATH.
+
+### 2. Install dependencies
+
+Run each command in order and resolve errors before continuing. The first install downloads dependencies and Electron.
+
+```powershell
+npm.cmd --prefix runtime ci --include=dev
+npm.cmd --prefix runtime/cherry-policy ci
+if (!(Test-Path .\runtime\node_modules\electron\dist\electron.exe)) {
+    node .\runtime\node_modules\electron\install.js
+}
+Test-Path .\runtime\node_modules\electron\dist\electron.exe
+New-Item -ItemType Directory -Force .\Muse-Inbox | Out-Null
+```
+
+The file check should return `True`. The second dependency set powers PowerShell approvals. Cherry Studio is optional. Keep the initial `Muse-Inbox` folder empty. Isolated Python uses `runtime/wheels`.
+
+For pandas or Office automation, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and optionally set up project Python.
+
+```powershell
+uv --version
+.\runtime\setup-python.ps1
+Test-Path .\runtime\.python-local\base\Scripts\python.exe
+```
+
+Setup uses a lockfile to prepare an interpreter and cache dependencies. The first use creates a project environment.
+
+### 3. Create a token and start the app
+
+Run this once in a private terminal. It generates 32 random bytes, saves only a SHA-256 digest, and displays the original token once. Save it immediately. Never share the token in chat, screenshots, or Git.
+
+```powershell
+node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),d=p.join(process.env.LOCALAPPDATA,'MuseConnector'),t=c.randomBytes(32).toString('hex');f.mkdirSync(d,{recursive:true});f.writeFileSync(p.join(d,'token.sha256'),c.createHash('sha256').update(t).digest('hex'),{flag:'wx'});console.log(t)"
+```
+
+`EEXIST` means a digest already exists. Reuse the original token. If lost, exit Connector, back up and move `%LOCALAPPDATA%\MuseConnector\token.sha256`, regenerate the token, and update the Muse vault. The digest cannot authenticate a connection.
+
+1. Make sure port 4097 is free and launch **Muse-Desktop.cmd**.
+2. Sign in to Muse. Create a read-only project in an empty folder. Create a UTF-8 file named `muse-check.txt` with a unique phrase. Keep the phrase private until the test finishes.
+3. Check the connection status in the lower left. If needed, select **连接本机工具**. Leave the app open.
+4. Test the local listener without credentials.
+
+```powershell
+curl.exe -sS -o NUL -w "%{http_code}" http://127.0.0.1:4097/v1/catalog
+```
+
+Expect **401**. A connection failure or `000` calls for checking the app, project path, token digest, and port.
+
+### 4. Configure private forwarding
+
+Run `tailscale status` and `tailscale serve status`. Check who owns any existing HTTPS route before making changes. Skip the first command below if the correct route already exists.
+
+```powershell
+tailscale serve --bg http://127.0.0.1:4097
+tailscale serve status
+```
+
+Confirm that the displayed HTTPS address forwards to `http://127.0.0.1:4097`. Restrict private network access to the required devices and ports. Do not enable Funnel or expose 4097 publicly. See [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve).
+
+In **Settings → Connection**, run detection again, check the device and route, and save the detected address. This updates the address in copied instructions. Tailscale manages the actual forwarding.
+
+<a id="handoff-en"></a>
+## 5. Connect Muse and verify access
+
+Create the read-only test file described in step 3 if you used the installer. Download [MUSE-SETUP.md](docs/MUSE-SETUP.md) as raw Markdown and attach it to a Muse conversation with this message.
+
+> Help me set up Muse Connector using the attachment. Check your capabilities first, then guide me through one necessary step at a time. I’ll enter the token only in the official credential dialog. Finally, read the phrase from the test file. Do not write files or run code yet.
+
+Provide the HTTPS root address from step 4. Verify the device identity before approving a network join. Enter the original token only in a trusted credential dialog. Pause if one is unavailable.
+
+**The test passes when Muse reads the correct phrase and the matching request appears in the project’s tool activity.** A connection indicator or file listing alone is insufficient.
+
+## 6. Everyday use and troubleshooting
+
+- The first folder is the primary directory. Project names save when the field loses focus. Linked chats are navigation shortcuts. Ask Muse to reload the catalog after switching projects.
+- Start in read-only mode and enable editing when needed. Grant only the tools and files you trust each service to access.
+- Approve pending work locally and avoid duplicate submissions. Exiting stops the local service. Tailscale Serve may remain configured. Restarting follows your connection preferences.
+- For timeouts, check both devices, network authorization, port 443, and forwarding. For `502`, check the listener on 4097. For `401`, check the hostname and credential binding. For `403`, check project permissions. Share only redacted logs.
+- After a source update, repeat dependency installation in step 2. If the cloud protocol changes, send the new setup guide and ask Muse to back up and update the existing connector. Routine updates do not require token rotation.
+
+[简体中文 ↓](#chinese) · [Back to top ↑](#english)
+
+---
+
+<a id="chinese"></a>
+
+## Muse Connector 中文说明
+
+[English](#english) · **简体中文**
+
 **让云端 Muse 成为你 Windows 电脑上的本地智能体。**
 
 Muse Connector 为 Muse 提供本地执行环境。你在桌面端选好项目，用熟悉的 Muse 对话说出目标。Muse 在云端理解需求、规划步骤，调用你电脑上的工具执行任务，再根据执行结果继续工作。生成的文件直接保存在本机项目里。
@@ -46,7 +240,7 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 
 安装版 1.2.0 已内置三个桌面 MCP。安装目录下的 `bin/resources/app/MCP/rdp/Muse-rdp.exe` 用于在子会话中开启共享。可选主桌面服务需退出发行版后运行 `bin/Install-Windows-MCP.cmd` 联网安装。项目默认不授权。
 
-## 源码版 · Install.cmd
+## 桌面 MCP 服务
 
 双击 `Muse-Desktop.cmd`，在「设置 → MCP」管理服务，在「项目 → MCP」勾选要给 Muse 的工具。源码版首次从 [MCP](MCP/) 注册三个 stdio 服务，默认无授权。桌面程序按需用 .NET Framework 4.8 编译。只读模式停用，全部提问逐次确认，全部允许直接调用已勾选项，智能批准可选择本连接同一工具授权 30 分钟（所有对话、不同参数）。断开连接会清除限时授权。安装版 1.2.0 同样支持这些功能。
 
@@ -62,7 +256,7 @@ RDP 优先使用 mode=reuse 仅恢复已断开的登录。仅经用户确认才�
 
 另有可选 windows_mcp，作用于当前主桌面，默认不授权。不得用作 RDP 的自动兜底。
 
-### 自定义 Skill 来源
+## 自定义 Skill 来源
 
 全局设置 → Skills → 添加文件夹。可以多选单个技能或集合，直接引用原目录。每份 SKILL.md 须有 YAML 头，包含 name 和 description。项目 → Skills 勾选后才会出现在该项目的 Muse 目录中。添加来源不会授予普通文件访问权限，脚本沿用项目审批规则。
 
@@ -70,6 +264,7 @@ RDP 优先使用 mode=reuse 仅恢复已断开的登录。仅经用户确认才�
 
 文件变更后自动刷新。目录失效或监测不可用时可点重新扫描。Muse 已在原联调会话更新并回读 local_muse_connector 的「技能发现与授权」，按实时目录中的 name 和 url 读取技能。已通过合成样例和隔离窗口验证，未使用用户私人技能进行云端测试。
 
+## 源码版 · Install.cmd
 
 1. 在 Windows x64 上完整解压 GitHub 项目，关闭旧版桌面端，双击根目录的 **Install.cmd**。建议放在自己有写权限的长期目录。安装期间保持网络连接。
 2. 向导检查 Node.js、npm、Electron 和审批组件，准备项目 Python。缺少 Node.js、uv 或 Tailscale 时会询问是否通过 WinGet 安装，输入 y 确认，直接回车跳过。系统可能要求确认安装或登录。若新程序尚未进入 PATH，请重新打开安装向导。
@@ -181,3 +376,4 @@ Muse 询问地址时给它第 4 步的 HTTPS 根地址。审批私网设备加�
 - 私网超时先检查两端私网连接、设备授权、443 访问规则和转发。502 检查本机 4097 服务。Muse 端 401 检查设备域名和凭据绑定。403 检查当前项目和授权。排障时只提供脱敏日志。
 - 更新版本后在仓库根目录重新执行第 2 步的依赖安装。云端协议变更时重新发送新版安装文档，让 Muse 备份后更新原连接器。无需为普通更新轮换口令。
 
+[返回顶部 ↑](#english)
