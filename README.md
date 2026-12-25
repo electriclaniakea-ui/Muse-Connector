@@ -8,6 +8,13 @@
 
 [Download for Windows x64](https://github.com/electriclaniakea-ui/Muse-Connector/releases/latest) · [Installation](#install-en) · [Connect Muse](#handoff-en) · [Permissions and privacy](#permissions-en)
 
+## What changed in 2.0
+
+- Click a project to switch without opening settings. Right-click for details or removal. Choose Light, Dark or System in Settings.
+- Register a side chat and link its projects. The Connector ID selects the available tools. It is not proof of identity.
+- In Settings → MCP, add a folder, review detected servers and test the selected entry before granting access per project. Expand a server to manage individual tools.
+- Ask Muse to call `notify_complete` when finished. Eligible file reads can be approved from a Windows notification. Check the file name before approving, especially on a shared screen.
+
 ## Try it with a sales report
 
 Select a folder of monthly sales spreadsheets, enable project Python, and ask Muse to do the following.
@@ -33,7 +40,7 @@ Muse can list the files, process them with local Python, and reopen the report t
 
 Local processing can reduce the need to upload entire files. Content returned by read tools goes to Muse. Script output, errors, and requested screenshots may also reach the cloud. Start with an empty test folder in read-only mode.
 
-Built-in file tools respect project folder boundaries. Project Python, PowerShell, and local MCP servers run with your Windows user permissions and may access other folders and the network. **All side chats share the active project and its permissions.**
+Built-in file tools respect project folder boundaries. Project Python, PowerShell, and local MCP servers run with your Windows user permissions and may access other folders and the network. Muse Connector assigns a reusable Connector ID when you register a side chat. Muse receives registered chat titles and IDs when it refreshes the tool catalog. One chat can be linked to several projects. Linked projects are available automatically. IDs select a scope and can be shared across chats. Switching views keeps tasks running.
 
 <a id="install-en"></a>
 ## Install on Windows x64
@@ -48,7 +55,7 @@ Uninstalling preserves data in `%LOCALAPPDATA%\MuseConnectorRelease` and `%APPDA
 
 ## Desktop MCP services
 
-Version 1.2.0 includes three desktop services. Manage them in **Settings → MCP** and enable individual tools in **Project → MCP**. Projects grant no desktop access by default. The [source edition](MCP/) builds native helpers on demand with .NET Framework 4.8.
+Version 2.0.0 includes three desktop services. Manage them in **Settings → MCP** and enable individual tools in **Project → MCP**. Projects grant no desktop access by default. The [source edition](MCP/) builds native helpers on demand with .NET Framework 4.8.
 
 | Tool prefix | Actions | Scope |
 | --- | --- | --- |
@@ -58,7 +65,9 @@ Version 1.2.0 includes three desktop services. Manage them in **Settings → MCP
 
 **Read only** disables MCP tools. **Always ask** prompts for each call. **Allow all** runs enabled tools directly. **Smart approval** lets you approve once or authorize the same tool for 30 minutes across all chats and argument values on the current connection. Disconnecting clears temporary grants.
 
-For RDP, prefer `mode=reuse` to resume a disconnected session. Experimental `mode=compact` creates a session with your confirmation and may trigger Windows startup apps. Sign in locally. In the child session, select **管理 Muse 屏幕共享** on the workbench or run `bin/resources/app/MCP/rdp/Muse-rdp.exe` from the installation directory (`MCP/rdp/Muse-rdp.exe` in a source checkout). Select **开启共享**. Wait for `status` to return `ready`. Close sensitive windows before requesting a screenshot of the child session’s entire primary display. `stop` disconnects without signing out.
+In a new `compact` session the initial program opens the sharing dialog automatically. Select **开启共享** locally. Save before closing the viewer or calling `stop`. Both request a normal sign-out from the verified child workbench. Check `status` for `logged_off`. If Windows blocks sign-out, handle any save prompts. Reused sessions only disconnect. Windows logon tasks can still run.
+
+Prefer `mode=reuse` to resume a disconnected session. Experimental `mode=compact` creates a session with your confirmation and may trigger Windows startup apps. Sign in locally. In the child session, select **管理 Muse 屏幕共享** on the workbench or run `bin/resources/app/MCP/rdp/Muse-rdp.exe` from the installation directory (`MCP/rdp/Muse-rdp.exe` in a source checkout). Select **开启共享**. Wait for `status` to return `ready`. Close sensitive windows before requesting a screenshot of the child session’s entire primary display.
 
 Use the schemas from `GET /v1/catalog` to call `POST /v1/call`. For pending requests, poll `task_status` with the original ID. Parse the completed `output` as JSON, then parse `text[0]` for action data. Decode `image.base64` as JPEG. A click uses original image coordinates. Typing replaces the entire focused non-password field. Both require the latest single-use `frame`, valid for 90 seconds. Verify the result before continuing and do not retry failures automatically. End-to-end RDP control and image decoding in Muse still need verification.
 
@@ -178,7 +187,7 @@ Provide the HTTPS root address from step 4. Verify the device identity before ap
 
 ## 6. Everyday use and troubleshooting
 
-- The first folder is the primary directory. Project names save when the field loses focus. Linked chats are navigation shortcuts. Ask Muse to reload the catalog after switching projects.
+- The first folder is the primary directory. Project names save when the field loses focus. Chat links determine project scope. Refresh the catalog after enabling or disabling projects. In multi-project mode, use the same project prefix for tools and task status.
 - Start in read-only mode and enable editing when needed. Grant only the tools and files you trust each service to access.
 - Approve pending work locally and avoid duplicate submissions. Exiting stops the local service. Tailscale Serve may remain configured. Restarting follows your connection preferences.
 - For timeouts, check both devices, network authorization, port 443, and forwarding. For `502`, check the listener on 4097. For `401`, check the hostname and credential binding. For `403`, check project permissions. Share only redacted logs.
@@ -199,6 +208,13 @@ Provide the HTTPS root address from step 4. Verify the device identity before ap
 Muse Connector 为 Muse 提供本地执行环境。你在桌面端选好项目，用熟悉的 Muse 对话说出目标。Muse 在云端理解需求、规划步骤，调用你电脑上的工具执行任务，再根据执行结果继续工作。生成的文件直接保存在本机项目里。
 
 [安装 Windows 桌面端](#install) · [让 Muse 引导连接](#handoff) · [了解权限与数据流向](#permissions)
+
+## 2.0 新功能
+
+- 左键切换项目，右键查看详情或删除项目。全局设置中的外观可选浅色、深色或跟随系统。
+- 登记旁聊后可关联多个项目。连接编号用于选择工具范围，不能作为身份凭据。
+- 在「设置 → MCP」添加目录，核对扫描结果并测试所选入口，再按项目授权。展开服务可管理单个工具。
+- 需要完工提醒时，请让 Muse 完成任务后调用 `notify_complete`。部分文件读取请求可在 Windows 通知中直接批准。批准前请核对文件名，共享屏幕时注意通知内容。
 
 ## 用它完成一次工作
 
@@ -225,7 +241,7 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 
 本机处理数据可以减少上传整份原始文件的需要。Muse 调用读取工具时，返回的文件内容会发往云端，脚本打印的输出和错误信息也可能返回给 Muse。处理敏感资料时，建议先用只读模式和测试目录验证流程，按任务需要开放权限。
 
-内置文件工具按项目目录限制访问范围。项目 Python、PowerShell 和本地 MCP 服务使用当前 Windows 用户权限，可能访问项目外文件和网络。所有旁聊共享桌面端当前选中的项目和权限。
+内置文件工具按项目目录限制访问范围。项目 Python、PowerShell 和本地 MCP 服务使用当前 Windows 用户权限，可能访问项目外文件和网络。登记旁聊时自动分配关联编号，Muse 刷新工具目录即可获取已登记的标题和编号。可在多个项目复用同一旁聊，也可跨旁聊共享编号。关联项目自动可用，切换页面不会停止任务。
 
 <a id="install"></a>
 ## Windows x64 安装
@@ -238,11 +254,11 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 
 安装版配置位于 `%LOCALAPPDATA%\MuseConnectorRelease` 和 `%APPDATA%\MuseConnectorReleaseDesktop`。卸载会保留这些数据。以下手动命令和口令路径仅适用于源码版。
 
-安装版 1.2.0 已内置三个桌面 MCP。安装目录下的 `bin/resources/app/MCP/rdp/Muse-rdp.exe` 用于在子会话中开启共享。可选主桌面服务需退出发行版后运行 `bin/Install-Windows-MCP.cmd` 联网安装。项目默认不授权。
+安装版 2.0.0 已内置三个桌面 MCP。安装目录下的 `bin/resources/app/MCP/rdp/Muse-rdp.exe` 用于在子会话中开启共享。可选主桌面服务需退出发行版后运行 `bin/Install-Windows-MCP.cmd` 联网安装。项目默认不授权。
 
 ## 桌面 MCP 服务
 
-双击 `Muse-Desktop.cmd`，在「设置 → MCP」管理服务，在「项目 → MCP」勾选要给 Muse 的工具。源码版首次从 [MCP](MCP/) 注册三个 stdio 服务，默认无授权。桌面程序按需用 .NET Framework 4.8 编译。只读模式停用，全部提问逐次确认，全部允许直接调用已勾选项，智能批准可选择本连接同一工具授权 30 分钟（所有对话、不同参数）。断开连接会清除限时授权。安装版 1.2.0 同样支持这些功能。
+双击 `Muse-Desktop.cmd`，在「设置 → MCP」管理服务，在「项目 → MCP」勾选要给 Muse 的工具。源码版首次从 [MCP](MCP/) 注册三个 stdio 服务，默认无授权。桌面程序按需用 .NET Framework 4.8 编译。只读模式停用，全部提问逐次确认，全部允许直接调用已勾选项，智能批准可选择本连接同一工具授权 30 分钟（所有对话、不同参数）。断开连接会清除限时授权。安装版 2.0.0 同样支持这些功能。
 
 | 工具前缀 | 操作 | 操作范围 |
 | --- | --- | --- |
@@ -250,7 +266,9 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 | mcp_light__ | start、read、set、stop | 同一登录下的独立便签，单行最多 500 字，不提供通用应用桌面。 |
 | mcp_rdp__ | start、status、screenshot、click、type、stop | 仅本机 Windows 子会话，禁止自动切换至主屏。 |
 
-RDP 优先使用 mode=reuse 仅恢复已断开的登录。仅经用户确认才用 mode=compact 实验新建，Windows 仍可能启动自启程序。用户在本机完成登录，在子会话工作台点击「管理 Muse 屏幕共享」或在子会话中双击 MCP/rdp/Muse-rdp.exe，点击「开启共享」。status 返回 ready 后才请求截图。截图包含子会话整个主屏，先关闭敏感窗口。stop 断开连接，不注销。
+新建 compact 子桌面时，精简工作台会自动打开共享窗口，请本人点击「开启共享」。关闭查看器或调用 stop 前先保存工作。验证工作台后会请求正常注销，status 返回 logged_off 才表示会话已退出。logging_off 表示等待中，logoff_unconfirmed 时请处理保存提示或在子桌面内手动注销。reuse 只断开。独立登录任务仍可能运行。
+
+发行版 RDP 优先使用 mode=reuse 仅恢复已断开的登录。仅经用户确认才用 mode=compact 实验新建，Windows 仍可能启动自启程序。用户在本机完成登录，在子会话工作台点击「管理 Muse 屏幕共享」或在子会话中双击 MCP/rdp/Muse-rdp.exe，点击「开启共享」。status 返回 ready 后才请求截图。截图包含子会话整个主屏，先关闭敏感窗口。
 
 按 /v1/catalog 的参数调用 /v1/call，审批后用 task_status 查询 id。将完成结果的 output 解析为 JSON，再解析 text[0] 取得操作数据。截图用 image.base64 解码 JPEG，click 使用原图像素坐标，type 替换焦点非密码编辑框全文。两者都要传最近截图的 frame，单次有效 90 秒。操作后重新查看结果，失败不得自动重试。真实子会话的共享和 Muse 解图仍待联调。
 
@@ -369,7 +387,7 @@ Muse 询问地址时给它第 4 步的 HTTPS 根地址。审批私网设备加�
 
 ## 6. 日常使用与排障
 
-- 项目可选 1 至 10 个目录，首行为主目录。项目名失焦自动保存。所有旁聊共享当前项目，旁聊关联仅用于导航。换项目后让 Muse 重新读取工具目录。
+- 项目可选 1 至 10 个目录，首行为主目录。项目名失焦自动保存。旁聊关联决定可用项目范围。启停项目后让 Muse 刷新工具目录。多项目模式下，工具和任务查询使用相同的项目前缀。
 - 全局设置可扫描 Skills、配置 MCP、检查连接和日志。各项目分别选择允许使用的技能与服务工具。只读模式下部分能力不可用。
 - 需要编辑时再改为智能批准。项目 Python、PowerShell 和本地 MCP 具有 Windows 用户权限，可能访问项目外文件和网络。只向可信服务开放所需资料。项目目录列表不能提供系统级隔离。
 - 审批在桌面完成。任务等待时不要重复提交。退出桌面端会停止本机服务，后台 Serve 配置仍可能保留。重新启动会按连接偏好自动连接。

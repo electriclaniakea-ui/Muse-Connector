@@ -2,26 +2,93 @@ const {ipcRenderer}=require('electron');
 window.addEventListener('DOMContentLoaded',()=>{
   const $=id=>document.getElementById(id);
   document.querySelectorAll('button').forEach(b=>b.onclick=()=>ipcRenderer.send('action',b.id));
+  const themeKey='muse.connector.appearance';
+  const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)');
+  let appearance='system';
+  try{
+    const stored=window.localStorage.getItem(themeKey);
+    if(['light','dark','system'].includes(stored))appearance=stored;
+  }catch{}
+  function paintTheme(){
+    const palette=appearance==='system'?(systemDark?.matches?'dark':'light'):appearance;
+    document.documentElement.dataset.palette=palette;
+    for(const input of $('appearance').querySelectorAll('input'))input.checked=input.value===appearance;
+    $('appearanceStatus').textContent=appearance==='system'?'当前系统外观为'+(palette==='dark'?'深色':'浅色')+'。':'';
+  }
+  $('appearance').onchange=e=>{
+    if(!e.target.checked||!['light','dark','system'].includes(e.target.value))return;
+    appearance=e.target.value;
+    paintTheme();
+    try{window.localStorage.setItem(themeKey,appearance)}
+    catch{$('appearanceStatus').textContent='外观已切换，但无法保存到本机。'}
+  };
+  systemDark?.addEventListener('change',()=>{if(appearance==='system')paintTheme()});
+  paintTheme();
   const action=(name,value)=>ipcRenderer.send('action',name,value);
   const button=(label,name,value)=>{
     const el=document.createElement('button');
     el.textContent=label;el.title=label;el.onclick=()=>action(name,value);return el;
   };
   $('cancel').onclick=()=>{$('picker').hidden=true;$('feedback').textContent=''};
-  $('pin').onclick=()=>{
-    const name=$('manual').value.trim();
-    if(name)action('manual',name);
-    else if($('choices').value)action('pin',$('choices').value);
-    else $('feedback').textContent='请选择旁聊，或输入完整标题。';
-  };
-  $('scan').onclick=()=>{
+  let probeTimer,probe;
+  function drawLinks(p){
+      $('pinned').replaceChildren(...p.threads.filter(name=>!p.threadLinks?.some(t=>t.title===name)).map(name=>{
+        const row=document.createElement('div');row.className='row';
+        row.append(button(name,'openThread',name),button('×','unpin',name));return row;
+      }));
+      for(const item of p.threadLinks||[]){
+        const row=document.createElement('div'),target={key:p.key,id:item.id};
+        row.className='row';
+        const copy=button('复制编号','copyConnectorId',item.connectorId);
+        copy.title=item.connectorId;
+        row.append(button(item.title,'openLink',target),copy,button('×','unlinkThread',target));
+        const state=item.receipt?.state;
+        const labels={queued:'等待发送',busy:'旁聊忙或有草稿，未发送',sent:'已发送，等待回执',unknown:'发送结果待核对',saved:'Muse 已确认保存',failed:'Muse 保存失败',unavailable:'未发送，请核对旁聊'};
+        const status=document.createElement('div'),note=document.createElement('small');
+        status.className='row';
+        const detail=item.receipt?.detail;
+        const progress={locating:'正在定位旁聊',opening:'正在唤醒 Muse',editor:'正在等待输入框'};
+        const failure={locating:'未找到唯一旁聊，请检查登录和标题',opening:'旁聊打开失败',editor:'输入框未就绪',send:'没有找到发送键'};
+        note.textContent=(state==='queued'?progress[detail]:state==='unavailable'?failure[detail]:null)||labels[state]||'暂无单条保存回执';
+        status.append(note);
+        if(!['saved','queued'].includes(state)){
+          status.append(button(['sent','unknown'].includes(state)?'查回执':state?'重试发送':'发送编号','syncRoute',target));
+        }
+        $('pinned').append(row,status);
+      }
+  }
+  let request=0,items=[],adding=false;
+  function filterThreads(){
+    const query=$('threadSearch').value.trim().toLowerCase();
+    let count=0;
+    for(const row of $('choices').children){
+      row.hidden=!row.dataset.title.includes(query);
+      if(row.hidden)row.firstChild.checked=false;
+      else count++;
+    }
+    $('confirmAdd').disabled=adding||!$('choices').querySelector('input:checked');
+    $('pickStatus').textContent=count?count+' 个旁聊 · '+current().name:'没有匹配的旁聊';
+  }
+  $('threadSearch').oninput=filterThreads;
+  $('choices').onchange=filterThreads;
+  $('picker').onkeydown=e=>{if(e.key==='Escape')$('cancel').click()};
+  $('scan').onclick=$('refreshThreads').onclick=()=>{
+    adding=false;items=[];
     $('picker').hidden=false;
     $('choices').replaceChildren();
-    $('choices').hidden=true;
-    $('manual').value='';
-    $('picker').scrollIntoView({block:'nearest'});
-    $('feedback').textContent='正在查找 Muse 旁聊…';
-    action('scan');
+    $('threadSearch').value='';
+    $('threadSearch').focus();
+    $('confirmAdd').disabled=true;
+    $('pickStatus').textContent='正在读取旁聊…';
+    action('scan',{request:++request});
+  };
+  $('confirmAdd').onclick=()=>{
+    const input=$('choices').querySelector('input:checked');
+    if(!input||adding)return;
+    adding=true;
+    $('confirmAdd').disabled=true;
+    $('pickStatus').textContent='正在添加…';
+    action('addThread',{key:current().key,index:Number(input.value),request});
   };
   let demo,model,editingKey,creating=false,folders=[],detected='';
   let globalSettings=true;
@@ -40,7 +107,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       title.textContent=item.root
       title.className='sourceRoot'
       meta.textContent=(item.enabled?'已发现 '+item.count+' 个技能':'已停用')+(item.error?' · '+item.error:'')
-      if(item.error)meta.style.color='#f3bc74'
+      if(item.error)meta.style.color='var(--warn)'
       const row=document.createElement('div')
       row.className='sourceActions'
       const remove=buttonLocal('移除',()=>{
@@ -57,9 +124,11 @@ window.addEventListener('DOMContentLoaded',()=>{
   }
   function renderAccess(){
     const data=model,p=current();
-    $('editor').hidden=!globalSettings;
+    $('folderMcp').hidden=$('editor').hidden=!globalSettings;
     $('refreshSkills').hidden=!globalSettings;
+    $('sourcesGroup').hidden=!globalSettings;
     drawSources(data.skillSourceStatus||[]);
+    $('sourcesGroup').querySelector('summary').textContent='技能来源 · '+(data.skillSourceStatus||[]).length;
     $('libProject').textContent=globalSettings?'全局设置':creating?'创建后可配置项目权限':'项目设置 · '+p.name;
     $('skillHint').textContent=globalSettings?'这里列出本机发现的技能。请在项目中选择要提供给 Muse 的技能。':'仅勾选的技能会在此项目连接时提供给 Muse。';
     $('mcpHint').textContent=globalSettings?'在此添加和维护共享服务，保存后到各项目中授权。测试连接使用当前项目的主目录。':'仅勾选项可用。只读停用，全部提问逐次审批，智能批准可限时授权，全部允许直接调用。';
@@ -114,8 +183,15 @@ window.addEventListener('DOMContentLoaded',()=>{
       return row;
     }));
   }
+  let online=new Set();
+  function residents(){
+    if(!model)return;
+    const p=current(),on=online.has(p.key);
+    $('revokeDiagnosis').hidden=!on||p.mode!=='smart';
+    $('revokePython').hidden=!on||p.mode==='read';
+  }
   function editProject(create){
-    creating=create;
+    creating=create;residents();
     const p=current();
     $('projectName').value=create?'':p.name;
     folders=create?[]:[...p.folders];
@@ -137,9 +213,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     renderAccess();
     for(const el of document.querySelectorAll('[data-page]'))el.hidden=el.dataset.page!==id;
     for(const el of document.querySelectorAll('[data-tab]'))el.classList.toggle('chosen',el.dataset.tab===id);
-    $('pageTitle').textContent=create?'新建项目':({project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明'})[id];
+    $('pageTitle').textContent=create?'新建项目':({project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明',appearance:'外观'})[id];
     $('libMessage').textContent='';
-    $('libraryPage').scrollTop=0;
+    $('settingsContent').scrollTop=0;
     if(create)$('projectName').focus();
     if(globalSettings&&id==='project')$('pageTitle').textContent='项目管理';
     if(id==='network'){
@@ -178,7 +254,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   };
   $('remove').onclick=()=>{
     $('deleteBox').hidden=false;
-    $('deleteMessage').textContent='确认删除「'+current().name+'」？将停止连接并移除项目记录和授权。磁盘文件、Muse 旁聊和全局配置会保留。';
+    $('deleteMessage').textContent='确认删除「'+current().name+'」？将停止此项目并移除项目记录和授权。磁盘文件、Muse 旁聊和全局配置会保留。';
     $('deleteBox').scrollIntoView({block:'nearest'});
   };
   $('deleteNo').onclick=()=>{$('deleteBox').hidden=true};
@@ -196,6 +272,69 @@ window.addEventListener('DOMContentLoaded',()=>{
     $('editor').open=true;$('config').value=JSON.stringify(c,null,2);
     $('config').focus();
   };
+  const pickedMcp=new Set();
+  let scanning=false;
+  function updateMcpButtons(){
+    $('mcpScan').disabled=$('mcpRescan').disabled=scanning;
+    $('mcpImport').disabled=scanning||!pickedMcp.size||pickedMcp.size>16;
+    $('mcpImport').textContent=pickedMcp.size>16?'每次最多选择 16 项':'测试并导入所选服务（'+pickedMcp.size+'）';
+  }
+  for(const name of ['mcpScan','mcpRescan','mcpImport'])$(name).onclick=()=>{
+    $('mcpChanged').hidden=true;
+    scanning=true;updateMcpButtons();
+    $('mcpResults').textContent=name==='mcpImport'?'正在复核配置…':'正在选择或扫描目录…';
+    action(name,[...pickedMcp]);
+  };
+  const scannedServers=new Map();
+  function renderCandidates({rows,roots,results=[]}){
+    pickedMcp.clear();
+    scannedServers.clear();
+    for(const r of rows)if(r.savedId)scannedServers.set(r.savedId,{source:r.source});
+    for(const r of results)if(r.saved)scannedServers.set(r.id,{...scannedServers.get(r.id),status:r.status});
+    rows=rows.filter(r=>!r.savedId);
+    const count=rows.filter(r=>r.key).length;
+    const failed=results.filter(r=>!r.saved);
+    $('mcpRescan').hidden=false;
+    $('mcpRoots').textContent=roots.join(' · ');
+    $('mcpResults').textContent=[
+      scannedServers.size?'已添加 '+scannedServers.size+' 个服务，展开下方服务查看详情。':'',
+      count?'可新增 '+count+' 个服务。':'',
+      failed.length?failed.length+' 个服务未保存。':'',
+      ...failed.filter(f=>!rows.some(r=>r.key===f.key)).map(f=>f.id+' · '+f.status)
+    ].filter(Boolean).join('\n')||(!rows.length?'未发现服务，请选择更具体的目录或手动配置。':'请展开查看扫描提示。');
+    renderAccess();
+    $('mcpConfirm').hidden=!rows.some(r=>r.key);
+    $('mcpCandidates').replaceChildren(...rows.map(r=>{
+      const box=document.createElement('article');
+      if(r.key){
+        const label=document.createElement('label'),check=document.createElement('input');
+        check.type='checkbox';
+        const parameters=document.createElement('details'),caption=document.createElement('summary');
+        caption.textContent=r.config.type==='http'?'查看连接地址':'查看启动命令和参数';
+        check.onchange=()=>{
+          if(check.checked){pickedMcp.add(r.key);parameters.open=true}
+          else pickedMcp.delete(r.key);
+          updateMcpButtons();
+        };
+        label.append(check,r.config.id+' · '+r.note);
+        const cmd=document.createElement('pre');
+        cmd.textContent=JSON.stringify(r.config,null,2);
+        const edit=document.createElement('button');
+        edit.textContent='转到手动配置';edit.onclick=()=>fillConfig(r.config);
+        const failure=failed.find(f=>f.key===r.key);
+        if(failure)box.append(failure.status);
+        parameters.append(caption,cmd,edit);
+        box.append(label,r.source,parameters);
+      }else{
+        const details=document.createElement('details'),summary=document.createElement('summary');
+        summary.textContent=r.source.split(/[\\/]/).slice(-2).join(' / ')+' · 扫描提示';
+        details.append(summary,r.note,document.createElement('br'),r.source);
+        box.append(details);
+      }
+      return box;
+    }));
+    updateMcpButtons();
+  }
   $('demoConfig').onclick=()=>fillConfig(demo);
   $('stdioConfig').onclick=()=>fillConfig({id:'local',type:'stdio',command:demo.command,args:['C:/path/to/server.mjs','{project}'],env:[]});
   $('httpConfig').onclick=()=>fillConfig({id:'remote',type:'http',url:'http://127.0.0.1:3000/mcp'});
@@ -205,13 +344,22 @@ window.addEventListener('DOMContentLoaded',()=>{
     action('mcpSave',$('config').value);
   };
   function renderServers(list){
-    const opened=new Set([...$('serverList').querySelectorAll('details[open]')].map(el=>el.dataset.id));
+    const host=$('serverList'),scope=globalSettings?'global':'project-'+(current().key||model.active);
+    const focused=host.dataset.scope===scope&&host.contains(document.activeElement)?document.activeElement.dataset.focusKey:null;
+    const opened=new Set(host.dataset.scope===scope?[...host.querySelectorAll('details[open]')].map(el=>el.dataset.id):[]);
+    if(host.dataset.scope!==scope){$('serviceFilter').value='';$('serviceScope').setAttribute('aria-pressed','false')}
+    $('serviceScope').hidden=globalSettings;
+    host.dataset.scope=scope;
     $('mcpCount').textContent=globalSettings?'全局服务 · '+list.length:list.length+' 个服务 · 已授权 '+list.reduce((n,s)=>n+s.allowed.length,0)+' 个工具';
     $('serverList').replaceChildren(...list.map(({config,tools,allowed})=>{
       const {id,type}=config;
       const box=document.createElement('details'),title=document.createElement('summary');
-      box.dataset.id=id;box.open=opened.has(id)||!globalSettings&&!allowed.length;
-      title.textContent=globalSettings?id+' · '+type+' · '+tools.length+' 个工具':id+' · '+type+' · '+allowed.length+' / '+tools.length+' 已授权';
+      box.dataset.id=id;box.open=opened.has(id);
+      const meta=document.createElement('span');
+      meta.className=allowed.length?'meta enabled':'meta';
+      meta.textContent=type+' · '+(globalSettings?tools.length+' 个工具':allowed.length+' / '+tools.length+' 已授权');
+      title.append(id,meta);
+      title.dataset.focusKey=id+':summary';
       const endpoint=document.createElement('p');
       endpoint.className='serverPath';endpoint.textContent=config.command||config.url;
       const edit=button('配置 / 刷新');edit.onclick=()=>fillConfig(config);
@@ -220,18 +368,38 @@ window.addEventListener('DOMContentLoaded',()=>{
         remove.onclick=()=>action('mcpDelete',{id});
       };
       box.append(title,endpoint);
-      if(globalSettings)box.append(edit,remove);else box.append(button(allowed.length?'停用服务':'启用已列出的全部工具',allowed.length?'mcpDisable':'mcpEnable',{id}));
+      const scan=globalSettings&&scannedServers.get(id);
+      if(scan){
+        meta.textContent+=scan.status?' · 本次已添加':' · 已添加';
+        const info=document.createElement('p');
+        info.textContent=scan.status||'此服务已存在，无需重复导入。';
+        box.append(info);
+        if(scan.source)info.append(document.createElement('br'),scan.source);
+      }
+      if(globalSettings)box.append(edit,remove);
       for(const t of tools){
         const label=document.createElement('label'),input=document.createElement('input');
         const text=document.createElement('div'),desc=document.createElement('small');
         text.textContent=t.name;desc.textContent=t.description;text.append(desc);
         label.title=t.description+'\n'+JSON.stringify(t.inputSchema);
         input.type='checkbox';input.checked=allowed.includes(t.name);
+        input.dataset.focusKey=id+':tool:'+t.name;
         input.onchange=()=>{input.checked=!input.checked;action('mcpTool',{id,tool:t.name})};
         label.append(text);if(!globalSettings)label.append(input);box.append(label);
       }
-      return box;
+      if(globalSettings)return box;
+      const row=document.createElement('div'),enabled=allowed.length>0;
+      row.className='mcpServiceRow';
+      const toggle=button(enabled?'停用':'启用全部',enabled?'mcpDisable':'mcpEnable',{id});
+      toggle.dataset.focusKey=id+':toggle';
+      toggle.title=enabled?'停用本项目中 '+id+' 的所有已授权工具':'为本项目启用 '+id+' 的全部 '+tools.length+' 个工具';
+      toggle.setAttribute('aria-label',toggle.title);
+      toggle.disabled=!enabled&&!tools.length;
+      row.append(box,toggle);
+      return row;
     }));
+    filterServers();
+    if(focused)Array.from(host.querySelectorAll('[data-focus-key]')).find(el=>el.dataset.focusKey===focused)?.focus({preventScroll:true});
   }
   let root,toolLabels={},reviewId;
   const states={undone:'已恢复',partial:'部分写入，请核对文件',mcpRunning:'外部服务执行中，请勿重复提交',mcpFailed:'服务调用失败或定义已变，先核对执行结果再刷新服务',completed:'已完成，可由 Muse 查询',timeout:'计算超时，已终止',error:'计算失败或超出资源限制',invalidResult:'请返回字符串、数字或布尔值',tooLarge:'文本或产物超过任务上限',saved:'已保存并校验',rejected:'已拒绝',expired:'已过期',conflict:'文件已变化或同名，未覆盖',failed:'保存或校验失败，请检查文件',cancelled:'已断开，请核对目录'};
@@ -256,23 +424,111 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('later').onclick=()=>action('deferReview',reviewId);
   $('reviewPage').oncancel=e=>{e.preventDefault();$('later').click()};
   const help={
-    scan:'展开 Muse 旁聊，按标题关联到当前项目。关联不会隔离旁聊权限。',
-    toggle:'启动时自动连接。所有旁聊共享当前项目和审批模式，断开会撤销本次授权。',
+    scan:'选择旁聊，点击确认添加。',
+    toggle:'启动时自动连接。所有已关联项目自动可用，各项目独立审批，断开会撤销本次授权。',
     library:'管理项目、Skills、MCP、Tailscale 连接偏好与日志。',
     add:'自定义项目名称，选择 1 至 10 个文件夹，保存后关联旁聊。',
-    projects:'选择 Muse 使用的项目目录。切换项目会停止原项目任务。',
+    projects:'单击切换项目，右键查看详情或删除项目。',
     review:'打开队首请求，稍后处理会保留请求，十分钟后过期。',
     revokePython:'结束当前 Python 内核，撤销连接授权并清除内存变量。',
     folder:'用文件资源管理器打开当前项目。',reload:'重新加载 Muse 网页。',browser:'在默认浏览器中打开 Muse。'
   };
   for(const [id,text] of Object.entries(help))$(id).dataset.help=text;
-  const hint=target=>{
-    const text=target?.closest?.('[data-help]')?.dataset.help||target?.closest?.('aside [title]')?.title;
-    $('hint').classList.toggle('active',!!text);
-    $('hint').textContent=text||'悬停或聚焦左侧控件查看说明';
+  let menuKey=null,requestedRemoval=null;
+  function closeMenu(restore=false){
+    const target=$('projects').querySelector('.menuTarget');
+    target?.classList.remove('menuTarget');
+    target?.setAttribute('aria-expanded','false');
+    $('projectMenu').hidden=true;
+    menuKey=null;
+    if(restore)target?.focus({preventScroll:true});
+  }
+  function openMenu(event,el,item){
+    event.preventDefault();
+    closeMenu();hideHint();
+    const menu=$('projectMenu'),rect=el.getBoundingClientRect();
+    menuKey=item.key;
+    $('menuProjectName').textContent=item.name;
+    el.classList.add('menuTarget');
+    el.setAttribute('aria-expanded','true');
+    menu.hidden=false;
+    const x=event.clientX||rect.left,y=event.clientY||rect.bottom;
+    // Keep the menu inside the panel, outside the embedded Muse web view.
+    const edge=document.querySelector('aside').getBoundingClientRect().right;
+    menu.style.left=Math.max(6,Math.min(x,edge-menu.offsetWidth-7))+'px';
+    menu.style.top=Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-7))+'px';
+    $('menuDetails').focus({preventScroll:true});
+  }
+  function useProjectMenu(deleting){
+    const index=model.projects.findIndex(item=>item.key===menuKey);
+    closeMenu();
+    if(index<0)return;
+    requestedRemoval=deleting?{key:model.projects[index].key,expires:Date.now()+10000}:null;
+    if(index===model.active)action('library','project');
+    else action('select',index);
+  }
+  $('menuDetails').onclick=()=>useProjectMenu(false);
+  $('menuDelete').onclick=()=>useProjectMenu(true);
+  $('projectMenu').onkeydown=e=>{
+    if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+    e.preventDefault();
+    const first=e.key==='Home'||(e.key!=='End'&&document.activeElement===$('menuDelete'));
+    $(first?'menuDetails':'menuDelete').focus({preventScroll:true});
   };
-  for(const event of ['mouseover','focusin'])document.addEventListener(event,e=>hint(e.target));
-  for(const event of ['mouseout','focusout'])document.addEventListener(event,e=>hint(e.relatedTarget));
+  for(const type of ['pointerdown','focusin'])document.addEventListener(type,e=>{
+    if(menuKey&&!$('projectMenu').contains(e.target))closeMenu();
+  });
+  $('projects').addEventListener('scroll',()=>closeMenu());
+  window.addEventListener('resize',()=>closeMenu());
+  window.addEventListener('blur',()=>closeMenu());
+  // This overlay must never resize the scroll container or become a pointer target.
+  let hintTimer,anchor;
+  function hideHint(){
+    clearTimeout(hintTimer);anchor=null;
+    $('hint').classList.remove('active');
+  }
+  function hint(target,delay){
+    const el=target?.closest?.('[data-help]');
+    if(anchor===el)return;
+    hideHint();
+    if(!el||!el.dataset.help||el.id==='projects')return;
+    anchor=el;
+    hintTimer=setTimeout(()=>{
+      if(anchor!==el||!el.isConnected||!el.getClientRects().length||document.documentElement.classList.contains('compact'))return;
+      const tip=$('hint'),rect=el.getBoundingClientRect();
+      tip.textContent=el.dataset.help;
+      tip.classList.add('active');
+      const h=tip.offsetHeight;
+      tip.style.top=Math.max(6,rect.top>h+12?rect.top-h-7:Math.min(innerHeight-h-6,rect.bottom+7))+'px';
+    },delay);
+  }
+  for(const [id,text] of Object.entries(help))$(id).setAttribute('aria-description',text);
+  for(const type of ['mouseover','focusin'])document.addEventListener(type,e=>hint(e.target,type==='focusin'?0:450));
+  for(const type of ['mouseout','focusout'])document.addEventListener(type,e=>hint(e.relatedTarget,450));
+  window.addEventListener('blur',hideHint);
+  window.addEventListener('resize',hideHint);
+  document.addEventListener('scroll',hideHint,true);
+  document.addEventListener('pointerdown',hideHint,true);
+
+  function filterServers(){
+    const query=$('serviceFilter').value.trim().toLowerCase();
+    const enabledOnly=!globalSettings&&$('serviceScope').getAttribute('aria-pressed')==='true';
+    const rows=Array.from($('serverList').children);
+    let count=0;
+    for(const row of rows){
+      const match=!query||row.textContent.toLowerCase().includes(query);
+      row.hidden=!match||(enabledOnly&&!row.querySelector('input:checked'));
+      if(!row.hidden)count++;
+    }
+    $('noServers').hidden=count!==0;
+    $('noServers').textContent=rows.length?'没有匹配的服务':'尚未添加服务，请在全局设置的 MCP 页面添加。';
+  }
+  $('serviceFilter').oninput=filterServers;
+  $('serviceScope').onclick=()=>{
+    const el=$('serviceScope');
+    el.setAttribute('aria-pressed',String(el.getAttribute('aria-pressed')!=='true'));
+    filterServers();
+  };
   function filter(){
     const q=$('filter').value.trim().toLowerCase();
     for(const id of ['skills']){
@@ -280,9 +536,18 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
   }
   $('filter').oninput=filter;
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('reviewPage').open)$('later').click();else if(!$('libraryPage').hidden)action('done')}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('projectMenu').hidden){closeMenu(true);return}if($('reviewPage').open)$('later').click();else if(!$('libraryPage').hidden)action('done')}});
 
   ipcRenderer.on('update',(_, {kind,data})=>{
+    if(kind==='railWidth'){
+      closeMenu();hideHint();
+      const compact=data===56,control=$('collapseRail');
+      document.documentElement.classList.toggle('compact',compact);
+      control.title=compact?'展开侧栏':'收起侧栏';
+      control.setAttribute('aria-label',control.title);
+      control.setAttribute('aria-expanded',String(!compact));
+      return;
+    }
     if(kind==='task'||kind==='progress'){
       const list=$('jobs');
       let row=$('job-'+data.id);
@@ -301,10 +566,11 @@ window.addEventListener('DOMContentLoaded',()=>{
           row.append(document.createElement('summary'),document.createElement('pre'),stop);
           list.append(row);
         }
-        row.querySelector('summary').textContent=(data.state==='queued'?'排队中':'执行中')+' · '+data.name+' · '+data.id.slice(0,6);
+        row.querySelector('summary').textContent=(data.state==='queued'?'排队中':'执行中')+' · '+(data.projectName||'')+' · '+data.name+' · '+data.id.slice(0,6);
       }else row?.remove();
 
-      $('taskCount').textContent=list.childElementCount?list.childElementCount+' 项进行中':'空闲';
+      $('taskBox').hidden=!list.childElementCount;
+      $('taskCount').textContent=list.childElementCount+' 项进行中';
       return;
     }
     if(kind==='dock')document.documentElement.style.setProperty('--dock',data+'px');
@@ -319,11 +585,18 @@ window.addEventListener('DOMContentLoaded',()=>{
       $('scope').textContent=$('note').textContent=states.mcpRunning;
       $('review').hidden=false;
     }
-    if(kind==='mcpDone')$('mcpSave').disabled=false;
-    if(kind==='pythonAccess'){
+    if(kind==='mcpChanged')$('mcpChanged').hidden=false;
+    if(kind==='mcpCandidates')renderCandidates(data);
+    if(kind==='mcpProgress')$('mcpResults').textContent=data;
+    if(kind==='mcpDone'){
+      if(scanning&&$('mcpResults').textContent.endsWith('…'))$('mcpResults').textContent='未完成操作，请核对目录或重新扫描。';
+      scanning=false;updateMcpButtons();$('mcpSave').disabled=false;
+    }
+    if(kind==='residents'){online=new Set(data);residents()}
+    if(kind==='pythonAccess'||kind==='pythonStatus'){
       $('revokePython').disabled=false;
       $('revokePython').textContent=data?'撤销本次 Python 授权并结束会话':'结束 Python 会话';
-      if(!data)$('note').textContent='本次 Python 授权已清除，计算会话已结束。';
+      if(!data&&kind==='pythonAccess')$('note').textContent='本次 Python 授权已清除，计算会话已结束。';
     }
     if(kind==='terminalRunning'){
       $('accept').disabled=$('reject').disabled=true;
@@ -420,6 +693,7 @@ window.addEventListener('DOMContentLoaded',()=>{
         $('reviewLabel').textContent='MCP　/　'+data.name;
         $('rememberTerminal').hidden=data.grant!=='mcpTool';
         if(data.grant==='mcpTool'){
+          $('grantWarning').textContent='限时授权仅适用于此工具。本连接的其他对话也可用不同参数调用，30 分钟后或断开时失效。';
           $('rememberTerminal').disabled=false;
           $('rememberTerminal').textContent='允许此工具 30 分钟';
           $('scope').textContent+=' 限时授权覆盖本连接所有对话对此工具的不同参数，断开即失效。';
@@ -433,12 +707,13 @@ window.addEventListener('DOMContentLoaded',()=>{
         $('stopTerminal').hidden=!data.running;
         $('stopTerminal').disabled=false;
         $('rememberTerminal').hidden=!data.grant||!!data.running;
-        $('rememberTerminal').textContent=data.grant==='python'?'本次连接允许 Python 执行':'允许本次连接的所有终端命令';
+        $('rememberTerminal').textContent=data.grant==='python'?'本项目允许 Python 执行':'允许本项目的所有终端命令';
         if(data.grant==='diagnosis')$('rememberTerminal').textContent='本任务允许上述只读范围';
         if(data.grant==='python')$('scope').textContent+=' 授权覆盖本次连接的所有旁聊，后续 Python 代码可直接以当前用户权限运行。可从侧栏撤销。安装和卸载工具仍会询问。';
         if(data.grant==='connection')$('scope').textContent+=' 若允许整个连接，所有共享此连接的 Muse 对话都可继续运行其他宿主命令。';
       }
       if(data.folder)$('reviewLabel').textContent='目录 '+data.folder+' · '+$('reviewLabel').textContent;
+      if(data.projectName)$('reviewLabel').textContent='【'+data.projectName+'】 '+$('reviewLabel').textContent;
       if(data.note&&data.note!==data.approvalReason)$('scope').textContent+=' '+data.note;
       $('chart').hidden=!data.chart;
       if(data.chart)$('chart').src=data.chart;
@@ -449,7 +724,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       $('reviewPage').show();
     }
     if(kind==='draft'){
-      if(data.kind&&data.state==='saved'){
+      if(data.kind&&data.state==='saved'&&data.projectKey===current().key){
         undoId=data.kind==='edit'?data.id:null;
         $('undo').hidden=!undoId;
         $('undo').textContent='撤销编辑 · '+data.name;
@@ -479,20 +754,64 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
     if(kind==='library'){
       $('reviewPage').hidden=true;$('bodyPreview').textContent='';$('chart').removeAttribute('src');$('diff').replaceChildren();
+      closeMenu();hideHint();
       $('libraryPage').hidden=!data;
+      const removal=requestedRemoval;
+      requestedRemoval=null;
       if(data){globalSettings=!['project','new'].includes(data);tab(data)}
+      if(data==='project'&&removal&&removal.key===current().key&&Date.now()<removal.expires){
+        $('remove').click();
+        $('deleteNo').focus({preventScroll:true});
+      }
+    }
+    if(kind==='threadProbe'){
+      const render=label=>{
+        $('probeResult').textContent=label+' · 目录 '+probe.catalog+' · 工具 '+probe.call+' · 旁聊字段 '+probe.thread+' · 会话字段 '+probe.session+'。字段存在也不能证明请求来源。';
+      };
+      if(data.start){
+        clearTimeout(probeTimer);
+        probe={catalog:0,call:0,thread:0,session:0};
+        probeTimer=setTimeout(()=>{render('已结束');probe=null},30000);
+      }else if(probe){
+        probe[data.call?'call':'catalog']++;
+        if(data.thread)probe.thread++;
+        if(data.session)probe.session++;
+      }
+      if(probe)render('观察中');
+    }
+    if(kind==='routeStatuses'&&current().key){
+      current().threadLinks=data;drawLinks(current());
     }
     if(kind==='threadNotice')$('feedback').textContent=data;
-    if(kind==='threads'){
-      $('feedback').textContent=data.length?'选择旁聊，再点保存到本项目。':'未找到旁聊，请在右侧展开「动态 → 旁聊」后重试。';
-      $('choices').replaceChildren(...data.map(name=>Object.assign(document.createElement('option'),{textContent:name,value:name})));
-      $('choices').hidden=!data.length;
+    if(kind==='threadAdded'&&current().key===data.key){
+      $('picker').hidden=true;
+      $('feedback').textContent='已添加「'+data.title+'」';
+      $('scan').focus();
+    }
+    if(kind==='threadError'){
+      adding=false;
+      $('pickStatus').textContent=data;
+      $('feedback').textContent=data;
+    }
+    if(kind==='threads'&&data.key===current().key&&data.request===request&&!$('picker').hidden){
+      items=data.items;
+      $('choices').replaceChildren(...items.map((item,i)=>{
+        const label=document.createElement('label'),radio=document.createElement('input');
+        label.dataset.title=item.title.toLowerCase();
+        radio.type='radio';radio.name='threadOption';radio.value=i;radio.disabled=item.disabled;
+        label.append(radio,document.createTextNode(item.title));
+        if(item.hint)label.append(Object.assign(document.createElement('small'),{textContent:item.hint}));
+        return label;
+      }));
+      filterThreads();
+      if(!data.loaded)$('pickStatus').textContent='未读取到网页旁聊，请登录 Muse 后刷新。';
     }
     if(kind==='model'){
       model=data;
       const p=current();
       const key=JSON.stringify([data.active,p.name,p.folders]);
-      if(editingKey!==key){editingKey=key;editProject(false)}
+      const projectChanged=editingKey!==key;
+      if(projectChanged){editingKey=key;editProject(false)}
       $('events').replaceChildren(...(p.events||[]).slice(0,40).map(logRow));
       $('empty').hidden=!!p.events?.length;
       const logs=data.projects.flatMap(item=>(item.events||[]).map(event=>({...event,project:item.name}))).sort((a,b)=>Date.parse(b.t)-Date.parse(a.t)).slice(0,100);
@@ -501,23 +820,9 @@ window.addEventListener('DOMContentLoaded',()=>{
       const labels=[...data.available.filter(s=>p.enabled.includes(s.name)).map(s=>'Skill · '+s.label),...(p.servers||[]).filter(s=>s.allowed.length).map(s=>'MCP · '+s.config.id+' · '+s.allowed.length+' 项工具')];
       $('enabledList').replaceChildren(...labels.map(text=>Object.assign(document.createElement('span'),{textContent:text})));
       if(!labels.length)$('enabledList').textContent='暂无启用项';
-      const recent=(p.history||[]).filter(x=>x.kind==='terminal').slice(0,5);
-      const historyBox=$('lastJobs');
-      if(!recent.length)historyBox.textContent='暂无记录 · 运行任务时可查看输出或停止';
-      else{
-        const group=document.createElement('details'),title=document.createElement('summary');
-        group.open=!!historyBox.querySelector('details[open]');
-        title.textContent='最近任务 · '+recent.length+' 条';
-        group.append(title);
-        for(const job of recent){
-          const line=document.createElement('p');
-          line.textContent=new Date(job.at).toLocaleTimeString()+' · '+job.name+' · '+(states[job.state]||job.state);
-          group.append(line);
-        }
-        historyBox.replaceChildren(group);
-      }
       $('mode').value=$('mode').dataset.mode=p.mode;
       $('mode').dataset.help=tips[p.mode];
+      $('mode').setAttribute('aria-description',tips[p.mode]||'');
       $('history').replaceChildren(...(p.history||[]).map(item=>{
         const el=document.createElement('p');
         el.textContent=({undo:'撤销 · ',edit:'修改 · '}[item.kind]||'')+item.name+' · '+states[item.state]+' · '+new Date(item.at).toLocaleString();
@@ -530,23 +835,33 @@ window.addEventListener('DOMContentLoaded',()=>{
       if(!p.history?.length)$('history').textContent='暂无交付';
 
       if(root!==data.active+'|'+p.root){$('config').value='';$('editor').open=false;$('serverList').replaceChildren();root=data.active+'|'+p.root;$('feedback').textContent=''}
-      $('picker').hidden=true;
+      if(projectChanged)$('picker').hidden=true;
+      closeMenu();
       $('projects').replaceChildren(...data.projects.map((item,i)=>{
-        const el=button((i===data.active?'▣  ':'□  ')+item.name+'　· '+item.folders.length+' 个目录','select',i);
-        el.title=item.root;el.className=i===data.active?'project chosen':'project';
-        if(i===data.active)el.onclick=()=>action('library','project');
+        const el=button('','switchProject',i);
+        const icon=document.querySelector('#tabs [data-tab="project"] svg').cloneNode(true);
+        const name=document.createElement('span'),count=document.createElement('small');
+        name.textContent=item.name;
+        count.textContent=item.folders.length+' 个目录';
+        el.append(icon,name,count);
+        if(i===data.active)el.setAttribute('aria-current','true');
+        el.setAttribute('aria-haspopup','menu');
+        el.setAttribute('aria-expanded','false');
+        el.oncontextmenu=e=>openMenu(e,el,item);
+        el.onkeydown=e=>{
+          if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))openMenu(e,el,item);
+        };
+        el.title=item.root+' · 右键查看详情或删除';el.className=i===data.active?'project chosen':'project';
+        if(i===data.active)el.onclick=null;
         return el;
       }));
       $('path').textContent=p.root;
       $('projectIndex').replaceChildren(...data.projects.map((item,i)=>buttonLocal(item.name+' · '+item.folders.length+' 个目录',()=>i===data.active?action('library','project'):action('select',i))));
       if(!data.projects.length)$('projects').textContent='暂无项目';
       for(const id of ['toggle','scan','mode'])$(id).disabled=!data.projects.length;
-      $('pinned').replaceChildren(...p.threads.map(name=>{
-        const row=document.createElement('div');row.className='row';
-        row.append(button(name,'openThread',name),button('×','unpin',name));return row;
-      }));
+      drawLinks(p);
       $('guideText').textContent=data.manual;
-      demo=data.demo;
+      demo=data.demo;residents();
       renderAccess();
     }
     if(kind==='notice')$('libMessage').textContent=$('note').textContent=data;
@@ -567,7 +882,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       $('state').textContent=on?'工具已连接':data==='connecting'?'连接中…':data==='failed'?'工具连接失败':'工具未启动';
       $('state').className=on?'active':'';
       $('toggle').disabled=!model?.projects.length||data==='connecting';
-      $('toggle').textContent=on?'断开本机工具':'连接本机工具';
+      $('toggle').textContent=on?'断开连接':'连接本机工具';residents();
     }
     if(kind==='event'){
       if(!$('logList').children.length)$('logList').textContent='';

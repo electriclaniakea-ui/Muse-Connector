@@ -21,7 +21,7 @@ module.exports=async(ui,token,base,root)=>{
  assert.ok(await ui('document.getElementById("state").classList.contains("active")'));
  assert.ok(await ui('scan.dispatchEvent(new MouseEvent("mouseover",{bubbles:true}));hint.textContent.includes("按标题")'));
  await ui('scan.dispatchEvent(new MouseEvent("mouseout",{bubbles:true}))');
- assert.ok(await ui('taskBox.offsetHeight>0&&taskBox.getBoundingClientRect().bottom<innerHeight&&taskCount.textContent==="空闲"'));
+ assert.ok(await ui('taskBox.hidden&&!document.querySelector("aside #jobs")&&!!document.querySelector("aside #queueBox")'));
  await ui('library.click()');
  for(let i=0;i<100&&await ui('libraryPage.hidden');i++)await new Promise(r=>setTimeout(r,30));
  assert.ok(await ui('skills.textContent.includes("scripts/outline.py")&&skills.querySelector(".files summary").offsetHeight>0'));

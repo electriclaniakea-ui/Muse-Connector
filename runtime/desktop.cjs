@@ -10,9 +10,14 @@ const smokePort=process.env.MUSE_SMOKE_PORT||'14097';
 app.setPath('userData',smokeProfile||path.join(app.getPath('appData'),'MuseConnectorDesktop'+(test?'-test':'')));
 if(!app.requestSingleInstanceLock()){app.quit();return}
 let win,chat,worker,projects,pending;
+const online=new Set(),pythonGrants=new Set();
+function publish(){
+  send('residents',[...online]);
+  send('pythonStatus',pythonGrants.has(projects.current()?.key));
+}
 let smokeToken,smokeAppData;
 const queue=new Map(),active=new Map();
-let resize,expanded=false,reviewing=false,libraryOpen=false,closing=false;
+let resize,expanded=false,reviewing=false,libraryOpen=false,closing=false,railWidth=292;
 function showReview(){
   if(!pending||reviewing||closing)return;
   reviewing=true;
@@ -25,12 +30,22 @@ function dismissReview(){
   send('dismissReview');
   resize();
 }
+let notices;
 function syncQueue(){
   pending=queue.values().next().value;
+  notices?.sync(pending);
   send('queue',Array.from(queue.values(),({name,running})=>({name,running:!!running})));
 }
 function updateDraft(r){
-  if(r.state==='pythonAccess')return send('pythonAccess',r.granted);
+  if(r.state==='completeNotice'){
+    if(!closing&&!worker?.stopping&&![...queue.values(),...active.values()].some(t=>t.projectKey===r.projectKey))notices?.complete(r.projectName||'当前项目');
+    return;
+  }
+  if(r.state==='pythonAccess'){
+    if(r.granted)pythonGrants.add(r.projectKey);else pythonGrants.delete(r.projectKey);
+    if(projects.current()?.key===r.projectKey)send('pythonAccess',r.granted);
+    return;
+  }
   if(r.state==='undoUnavailable')return send('notice','无法恢复。请确认文件未被改动、备份仍在，且没有其他待审任务。');
   if(r.state==='progress'){if(active.has(r.id))send('progress',r);return}
   if(r.kind==='terminal'&&['queued','running'].includes(r.state)){
@@ -58,7 +73,8 @@ function updateDraft(r){
   if(head)dismissReview();
   syncQueue();
   {
-    const p=projects.current();
+    const p=projects.find(r.projectKey);
+    if(!p)return;
     if(r.restores&&r.state==='saved'){
       const prior=p.history?.find(t=>t.id===r.restores);
       if(prior){prior.state='undone';prior.recoverable=false}
@@ -85,27 +101,35 @@ function toggle(){
   if(closing)return;
   if(worker){stopWorker();return}
   if(!projects.current()){send('state','off');return}
-  if(!fs.statSync(projects.current().root,{throwIfNoEntry:false})?.isDirectory()){
+  if(!projects.usesLinks()&&!fs.statSync(projects.current().root,{throwIfNoEntry:false})?.isDirectory()){
     send('state','failed');send('notice','项目目录不可用，请重新选择文件夹。');return;
   }
   const child=worker=fork(path.join(__dirname,'../gateway/gateway.js'),['--skills','--inbox','--desktop-mcp'],{
     execPath:'node.exe',windowsHide:true,silent:true,env:{...process.env,...(smokeAppData?{LOCALAPPDATA:smokeAppData}:{}),MUSE_PROJECT:projects.current().root,MUSE_FOLDERS:JSON.stringify(projects.current().folders),MUSE_MODE:projects.current().mode,MUSE_BACKUP:path.join(app.getPath('userData'),'.undo'),MUSE_ENABLED:JSON.stringify(projects.current().enabled),GATEWAY_PORT:test?smokePort:'4097'}});
   send('state','connecting');
-  child.send({customSkills:projects.customSkills(),servers:projects.servers().filter(s=>s.allowed.length).map(s=>({...s,tools:s.tools.filter(t=>s.allowed.includes(t.name))}))});
+  const initial=projects.config(projects.current());
+  child.initializing=true;
+  child.send({project:projects.usesLinks()?projects.routes().map(projects.config):initial});
   child.stdout.resume();child.stderr.resume();
   child.on('message',r=>{
     if(worker!==child)return;
     if(r.updated)return;
+    if(r.threadProbe)return send('threadProbe',r.threadProbe);
     if(r.delivery)return updateDraft(r.delivery);
     if('ready' in r){
+      child.initializing=false;
       send('state',r.ready?'online':'failed');
-      if(!r.ready)child.kill();
-    }else {projects.record(r);send('event',r)}
+      if(!r.ready)child.kill();else{
+        for(const key of r.keys||[initial.key])online.add(key);
+        if(r.failures?.length)send('notice','部分关联项目目录不可用，请检查项目设置。');
+        const p=projects.find(initial.key);if(p)projects.remember(p);publish();
+      }
+    }else {projects.record(r);if(r.projectKey===projects.current()?.key)send('event',r)}
   });
   child.on('error',()=>send('state','failed'));
   child.on('close',()=>{
     if(worker!==child)return;
-    worker=null;
+    worker=null;online.clear();pythonGrants.clear();publish();
     for(const item of [...queue.values(),...active.values()])updateDraft({...item,state:'cancelled'});
     send('state',child.stopping?'off':'failed');
     if(!child.stopping)send('notice','连接失败，请检查项目目录、连接配置和 4097 端口。');
@@ -124,8 +148,8 @@ app.whenReady().then(async()=>{
   win.contentView.addChildView(chat);
   resize=()=>{
     const [width,height]=win.getContentSize();
-    const dock=reviewing?Math.max(164,Math.ceil(height*(expanded?.78:.25))):0;
-    chat.setBounds({x:292,y:0,width:width-292,height:height-dock});
+    const dock=reviewing?Math.max(238,Math.ceil(height*(expanded?.78:.33))):0;
+    chat.setBounds({x:railWidth,y:0,width:Math.max(0,width-railWidth),height:Math.max(0,height-dock)});
     send('dock',dock);
   };
   resize();win.on('resize',resize);
@@ -140,18 +164,50 @@ app.whenReady().then(async()=>{
     closing=true;
     stopWorker().then(()=>{if(!win.isDestroyed())win.close()});
   });
-  win.on('closed',()=>{projects?.dispose();projects?.persist();if(!web.isDestroyed())web.close();app.quit()});
+  let receipts;
+  win.on('closed',()=>{receipts?.close();projects?.dispose();projects?.persist();if(!web.isDestroyed())web.close();app.quit()});
   let busy=false;
+  function decideReview(action,value){
+      if(busy){send('reviewBusy');return}
+      if(worker?.connected&&!worker.stopping&&pending&&pending.id===value&&!pending.running){
+        const remember=action==='rememberTerminal'&&['terminal','mcp'].includes(pending.kind)?pending.grant:undefined;
+        if(action==='rememberTerminal'&&!remember)return;
+        const approve=action!=='reject';
+        dismissReview();
+        pending.running=true;
+        syncQueue();
+        worker.send({decision:{projectKey:pending.projectKey,id:value,sha256:pending.sha256,approve,remember}});
+        return true;
+      }
+  }
+  if(!test&&!checking&&process.platform==='win32'){
+    const fail=()=>send('notice','Windows 通知不可用，请在连接器内查看任务。');
+    try{
+      const {Notification}=require('electron');
+      const id=app.isPackaged?'Muse.Connector':'Muse.Connector.Dev';
+      app.setAppUserModelId(id);
+      app.setToastActivatorCLSID(app.isPackaged?'{0764F826-1AA6-4D10-8FB7-866EDD172311}':'{F1E6575B-9481-42A1-81DB-28A6A91573F1}');
+      const shortcut=path.join(app.getPath('appData'),'Microsoft/Windows/Start Menu/Programs',id+'.lnk');
+      if(!shell.writeShortcutLink(shortcut,'create',{target:process.execPath,args:app.isPackaged?'':'"'+__filename+'"',appUserModelId:id,toastActivatorClsid:app.toastActivatorCLSID}))throw Error();
+      notices=require('./notices.cjs')(Notification,review=>{
+        if(closing||win.isDestroyed())return;
+        if(win.isMinimized())win.restore();
+        win.show();win.focus();
+        if(review)showReview();
+      },(r,action)=>!closing&&pending===r&&decideReview(action,r.id),fail);
+    }catch{fail()}
+  }
   const threadWeb=checking&&test?{getURL:()=> 'https://muse.ai/',executeJavaScriptInIsolatedWorld:(...args)=>web.executeJavaScriptInIsolatedWorld(...args)}:web;
-  let paused=null;
+  const paused=new Set();let sequence=0;
   function updateWorker(child,update,extra={}){
     return new Promise((resolve,reject)=>{
       const fail=()=>{cleanup();reject(Error('工具更新失败，请重新连接。'))};
-      const ack=r=>{if(r.updated===update){cleanup();resolve()}};
-      const timer=setTimeout(()=>{child.kill();fail()},15000);
+      const seq=++sequence;
+      const ack=r=>{if(r.updated===update&&r.seq===seq){if(r.failed)return fail();cleanup();resolve()}};
+      const timer=setTimeout(()=>send('notice','项目更新较慢，正在等待确认，其他项目可继续使用。'),15000);
       function cleanup(){clearTimeout(timer);child.off('message',ack);child.off('close',fail)}
       child.on('message',ack);child.once('close',fail);
-      child.send({update,...extra});
+      child.send({update,seq,...extra});
     });
   }
   const sourceActions=require('./skill-source-manager.cjs').actions
@@ -167,36 +223,85 @@ app.whenReady().then(async()=>{
     }
     if(busy)deferred.push(run);else run()
   }
-  projects=require('./projects.cjs')({test:test||checking,win,web:threadWeb,send,onSkillChange,stop:async()=>{
-    if(!worker||worker.stopping)return;
-    const child=worker;
-    await updateWorker(child,'pause');
-    paused=child;
-    for(const item of [...queue.values(),...active.values()])updateDraft({...item,state:'cancelled'});
+  async function disable(p){
+    if(!online.has(p.key))return;
+    await updateWorker(worker,'remove',{key:p.key});
+    online.delete(p.key);pythonGrants.delete(p.key);
+    for(const item of [...queue.values(),...active.values()])
+      if(item.projectKey===p.key)updateDraft({...item,state:'cancelled'});
+    publish();
+  }
+  async function enable(p){
+    if(online.has(p.key))return;
+    await updateWorker(worker,'add',{project:projects.config(p)});
+    online.add(p.key);publish();
+  }
+  projects=require('./projects.cjs')({test:test||checking,win,web:threadWeb,send,onSkillChange,stop:async p=>{
+    if(!worker||worker.stopping||!online.has(p.key))return;
+    await disable(p);
+    paused.add(p.key);
   }});
+  if(!test&&!checking)receipts=require('./route-receipt.cjs').create({
+    find:projects.find,persist:projects.persist,resolveTitle:projects.resolveTitle,
+    notify:()=>send('routeStatuses',projects.current()?.threadLinks||[]),
+    open(){
+      const view=new BrowserWindow({show:false,width:1440,height:900,skipTaskbar:true,webPreferences:{session:remote,backgroundThrottling:false,nodeIntegration:false,contextIsolation:true,sandbox:true}});
+      view.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+      const denyExternal=(e,url)=>{if(new URL(url).origin!=='https://muse.ai')e.preventDefault()};
+      view.webContents.on('will-navigate',denyExternal);
+      view.webContents.on('will-redirect',denyExternal);
+      view.webContents.setAudioMuted(true);
+      return view;
+    }
+  });
   async function change(action,value){
     try{
-      await projects.change(action,value);
-      if(worker&&!worker.stopping&&(action==='setting'||sourceActions.includes(action))&&projects.current())
-        await updateWorker(worker,'skills',{enabled:projects.current().enabled,customSkills:projects.customSkills()});
-    }finally{
-      const child=paused;
-      paused=null;
-      if(child&&worker===child&&!child.stopping){
-        const p=projects.current();
-        if(!p)await stopWorker();
-        else{
-          await updateWorker(child,'reload',{env:{MUSE_PROJECT:p.root,MUSE_FOLDERS:JSON.stringify(p.folders),MUSE_MODE:p.mode,MUSE_ENABLED:JSON.stringify(p.enabled)},
-            customSkills:projects.customSkills(),servers:projects.servers().filter(s=>s.allowed.length).map(s=>({...s,tools:s.tools.filter(t=>s.allowed.includes(t.name))}))});
-          send('state','online');
+      const registration=await projects.change(action,value);
+      // Route delivery is independent of the local gateway's availability.
+      if((action==='registerThread'||action==='addThread')&&registration)receipts?.enqueue(registration.key,registration.link);
+      if(worker&&!worker.stopping&&projects.usesLinks()&&['registerThread','addThread','unlinkThread'].includes(action)){
+        const routes=projects.routes().map(projects.config);
+        await updateWorker(worker,'bindings',{project:routes.map(({key,connectorIds,connectorRoutes})=>({key,connectorIds,connectorRoutes}))});
+        for(const key of [...online])if(!routes.some(r=>r.key===key))await disable(projects.find(key));
+        for(const {key} of routes)if(!online.has(key)){
+          try{await enable(projects.find(key))}catch{send('notice','关联已保存，项目目录暂不可用。')}
         }
       }
+
+      if(worker&&!worker.stopping&&(action==='setting'||action==='saveProject'||sourceActions.includes(action))){
+        for(const key of online){
+          const p=projects.find(key);
+          if(p&&(sourceActions.includes(action)||p===projects.current()))
+            await updateWorker(worker,'refresh',{project:projects.config(p)});
+        }
+      }
+    }finally{
+      const restart=[...paused];paused.clear();
+      for(const key of restart){
+        const p=projects.find(key);
+        if(p&&worker&&!worker.stopping&&(!projects.usesLinks()||projects.routes().includes(p))){
+          try{await enable(p)}catch{send('notice','项目未能重新启用，请检查目录和权限。')}
+        }
+      }
+      if(worker&&!worker.stopping&&!online.size&&restart.length&&(!projects.usesLinks()||!projects.current()))await stopWorker();
+      publish();
     }
   }
   const deferred=[];
   function complete(){busy=false;deferred.shift()?.()}
   ipcMain.on('action',function handle(e,action,value){
     if(e.sender!==local||e.senderFrame!==local.mainFrame)return;
+    if(action==='collapseRail'){
+      railWidth=railWidth===292?56:292;
+      resize();
+      send('railWidth',railWidth);
+      return;
+    }
+    if(action==='probeThreads'){
+      if(!worker?.connected||worker.stopping||!online.size)return send('threadNotice','请先连接本机工具。');
+      worker.send({probeThreads:true});
+      send('threadProbe',{start:true});return;
+    }
     if(action==='networkStatus'){
       const exe=path.join(process.env.ProgramFiles,'Tailscale','tailscale.exe');
       const run=args=>new Promise(resolve=>require('node:child_process').execFile(exe,args,{windowsHide:true,timeout:5000,maxBuffer:2097152},(err,out)=>resolve(err?'':out)));
@@ -211,7 +316,7 @@ app.whenReady().then(async()=>{
       send('notice',url?'已复制工具目录地址。':'请先填写连接地址。');return;
     }
     if(action==='undo'){
-      if(!busy&&worker?.connected&&!pending&&projects.current().mode!=='read')worker.send({decision:{undo:value,folder:projects.current().folders.indexOf(projects.current().history?.find(t=>t.id===value)?.folderRoot)+1||1}});
+      if(!busy&&worker?.connected&&!pending&&online.has(projects.current()?.key)&&projects.current().history?.some(t=>t.id===value)&&projects.current().mode!=='read')worker.send({decision:{projectKey:projects.current().key,undo:value,folder:projects.current().folders.indexOf(projects.current().history?.find(t=>t.id===value)?.folderRoot)+1||1}});
       else send('notice','请先连接可编辑的项目并处理待审批内容。');
       return;
     }
@@ -223,57 +328,75 @@ app.whenReady().then(async()=>{
     }
     if(action==='deferReview'){if(value===pending?.id)dismissReview();return}
     if(action==='revokeDiagnosis'){
-      if(worker?.connected)worker.send({decision:{revokeDiagnosis:true}});
+      if(worker?.connected)worker.send({decision:{projectKey:projects.current()?.key,revokeDiagnosis:true}});
       return;
     }
     if(action==='revokePython'){
-      if(worker?.connected)worker.send({decision:{revokePython:true}});
+      if(worker?.connected)worker.send({decision:{projectKey:projects.current()?.key,revokePython:true}});
       return;
     }
     if(action==='cancelTerminal'){
       if(worker?.connected&&active.has(value)){
-        worker.send({decision:{cancel:value}});
+        worker.send({decision:{projectKey:active.get(value).projectKey,cancel:value}});
       }
       return;
     }
-    if(['accept','reject','rememberTerminal'].includes(action)){
-      if(busy){send('reviewBusy');return}
-      if(worker?.connected&&!worker.stopping&&pending&&pending.id===value&&!pending.running){
-        const remember=action==='rememberTerminal'&&['terminal','mcp'].includes(pending.kind)?pending.grant:undefined;
-        if(action==='rememberTerminal'&&!remember)return;
-        const approve=action!=='reject';
-        dismissReview();
-        pending.running=approve;
-        syncQueue();
-        worker.send({decision:{id:value,sha256:pending.sha256,approve,remember}});
-      }
-      return;
-    }
+    if(['accept','reject','rememberTerminal'].includes(action))return decideReview(action,value);
     if(action==='library'||action==='done'){
       if(reviewing)return;
       libraryOpen=action==='library';chat.setVisible(!libraryOpen);send('library',libraryOpen?(value||'skills'):false);return;
     }
+    if(worker?.initializing){
+      send('notice','项目正在连接，请稍后再修改设置。');projects.sync();return;
+    }
     if(busy){deferred.push(()=>handle(e,action,value));return}
     if(action==='toggle'){
+      if(value&&(value!==projects.current()?.key||worker))return;
       if(!projects.current())return send('notice','请先新建项目。');
-      if(!worker && !require('node:fs').lstatSync(projects.current().root,{throwIfNoEntry:false})?.isDirectory())return send('notice','目录已变更，请重新选择。');
+      if(!worker && !projects.usesLinks() && !require('node:fs').lstatSync(projects.current().root,{throwIfNoEntry:false})?.isDirectory())return send('notice','目录已变更，请重新选择。');
       toggle();return;
     }
-    if(['mcpSave','mcpDelete','mcpTool','mcpEnable','mcpDisable'].includes(action)){
+    if(['mcpScan','mcpRescan','mcpImport','mcpSave','mcpDelete','mcpTool','mcpEnable','mcpDisable'].includes(action)){
       busy=true;
       change(action,value).catch(()=>send('notice','未保存。请核对 JSON、程序路径、环境变量、工具清单与服务可用性。')).finally(()=>{send('mcpDone',true);complete()});
       return;
     }
-    if(libraryOpen&&!reviewing&&['scan','openThread'].includes(action)){
+    if(libraryOpen&&!reviewing&&['scan','openThread','openLink','previewThread'].includes(action)){
       libraryOpen=false;chat.setVisible(true);send('library',false);
     }
     if(action==='scan'){
-      projects.change(action).catch(()=>send('threadNotice','网页暂时不可用，请输入标题收藏。'));
+      projects.change(action,value).catch(()=>send('threadError','旁聊列表暂时不可用，请刷新重试。'));
       return;
     }
     if(sourceActions.includes(action)||['pickFolders','saveProject','saveConnection','openSkillSource'].includes(action)){
       busy=true;
       change(action,value).catch(e=>send(action==='saveProject'?'saveError':'notice',e.message)).finally(complete);return;
+    }
+    if(['addThread','previewThread','registerThread','openLink','unlinkThread'].includes(action)){
+      busy=true;
+      change(action,value).catch(()=>send(action==='addThread'?'threadError':'threadNotice','旁聊操作失败，请刷新列表后重试。')).finally(complete);
+      return;
+    }
+    if(action==='syncRoute'){
+      const p=projects.current();
+      const item=p?.threadLinks?.find(t=>t.id===value?.id&&p.key===value.key);
+      if(item&&receipts){
+        const state=item.receipt?.state;
+        if(state==='saved'||state==='queued')return;
+        receipts.enqueue(p.key,item,state==='unknown'||state==='sent');
+      }
+      return;
+    }
+    if(action==='copyConnectorId'){
+      const item=projects.current()?.threadLinks?.find(t=>t.connectorId===value);
+      if(item){if(!test)clipboard.writeText(item.connectorId);send('threadNotice','已复制关联编号，交给 Muse 记住即可。')}
+      return;
+    }
+    // Sidebar navigation updates project context without changing the visible page.
+    if(action==='switchProject'){
+      busy=true;
+      change('select',value).catch(()=>send('notice','项目切换失败，请重试。')).finally(complete);
+      return;
     }
     if(['remove','select','folder','setting','mode','pin','manual','unpin','openThread'].includes(action)){
       busy=true;
@@ -296,6 +419,7 @@ app.whenReady().then(async()=>{
   projects.sync();
   if(issues.length)send('notice','本地 MCP 未能注册，请检查服务配置或同名冲突：'+issues.join('、'));
   const load=web.loadURL(test?'about:blank':'https://muse.ai/').catch(e=>console.log(e.message));
+  if(receipts)load.then(()=>receipts.recover(projects.routes()));
   if(checking)return require('./check-threads.cjs')({web,local,win,load});
   if(test){
     smokeAppData=path.join(app.getPath('userData'),'fixture');
@@ -320,6 +444,19 @@ app.whenReady().then(async()=>{
       const response=await fetch(base+'catalog',{redirect:'error',headers:{Authorization:'Bearer '+token}});
       const result=await response.json();
       const ui=js=>local.executeJavaScript(js);
+      if(process.argv.includes('--multi-smoke')){
+        const initialSmokeKey=projects.current().key;
+        try{
+          await require('./residents-smoke.cjs')({projects,change,ui,base,token,online});
+        }finally{
+          await stopWorker();
+          const dir=projects.find(initialSmokeKey)?.root;
+          if(dir&&path.dirname(dir)===require('node:os').tmpdir()&&/^MuseReview-[a-zA-Z0-9]{6}$/.test(path.basename(dir)))
+            fs.rmSync(dir,{recursive:true,force:true});
+          win.close();
+        }
+        return;
+      }
       if(installLocal){
         const expected=require('../MCP/catalog.cjs').configs.map(s=>s.id);
         if(projects.servers().length!==expected.length||projects.servers().some(s=>s.allowed.length)||result.tools.some(t=>/^mcp_(background|light|rdp)__/.test(t.name)))throw Error('unexpected desktop grants');
@@ -331,7 +468,7 @@ app.whenReady().then(async()=>{
         await waitUI('!libraryPage.hidden');
         await ui('document.querySelector("#tabs [data-tab=mcp]").click()');
         await waitUI('serverList.querySelectorAll("details").length==='+expected.length+' && !serverList.querySelector("input")');
-        await ui('projects.querySelector(".chosen").click()');
+        await ui('projects.querySelector(".chosen").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}));document.getElementById("menuDetails").click()');
         await waitUI('!projectEditor.hidden');
         await ui('document.querySelector("#tabs [data-tab=mcp]").click()');
         await waitUI('serverList.querySelectorAll("input").length==='+projects.servers().reduce((n,s)=>n+s.tools.length,0)+' && !serverList.querySelector("input:checked")');

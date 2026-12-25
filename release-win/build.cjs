@@ -1,16 +1,18 @@
 const fs=require('fs'),p=require('path'),{execFileSync:run}=require('child_process')
 process.chdir(p.dirname(__dirname))
-const bin='release-win/stage-120',app=bin+'/resources/app/',rt=app+'runtime/'
+const bin='release-win/stage-200',app=bin+'/resources/app/',rt=app+'runtime/'
 const copy=(s,d,filter)=>fs.cpSync(s,d,{recursive:true,filter})
 const read=f=>fs.readFileSync(f,'utf8'),write=(f,s)=>fs.writeFileSync(f,s)
 if(fs.existsSync(bin))throw Error('Use an empty stage')
 copy('runtime/node_modules/electron/dist',bin)
 fs.renameSync(bin+'/electron.exe',bin+'/Muse Connector.exe')
-for(const f of run('git',['-c','core.quotePath=false','ls-files','-z','runtime','MCP','gateway/gateway.js','docs/MUSE-SETUP.md','README.md'],{encoding:'utf8'}).split('\0').filter(Boolean))if(!/^(MCP\/\.gitignore|runtime\/skill-source-(check|live)\.|runtime\/desktop-mcp-test\.)/.test(f))copy(f,app+f)
+const tracked=run('git',['-c','core.quotePath=false','ls-files','-z','runtime','MCP','gateway/gateway.js','docs/MUSE-SETUP.md','README.md'],{encoding:'utf8'}).split('\0').filter(Boolean)
+const modules=['mcp-folders.cjs','notices.cjs','residents.mjs','residents-smoke.cjs','route-receipt.cjs','thread-registry.cjs'].map(name=>'runtime/'+name)
+for(const f of new Set([...tracked,...modules]))if(!/^(runtime\/(?:\.agents\/|(?:mcp-folders(?:-ui)?|notices)-smoke\.)|MCP\/\.gitignore|runtime\/skill-source-(check|live)\.|runtime\/desktop-mcp-test\.)/.test(f))copy(f,app+f)
 for(const d of ['node_modules','cherry-policy/node_modules'])copy('runtime/'+d,rt+d,f=>!['electron','.bin','.cache'].includes(p.basename(f))&&!fs.lstatSync(f).isSymbolicLink())
 copy(process.execPath,app+'node.exe')
 copy('runtime/.python-local/uv.exe',rt+'uv.exe')
-write(app+'package.json',JSON.stringify({name:'muse-connector-release',productName:'Muse Connector Release',version:'1.2.0',main:'main.cjs'}))
+write(app+'package.json',JSON.stringify({name:'muse-connector-release',productName:'Muse Connector Release',version:'2.0.0',main:'main.cjs'}))
 const edit=(f,a,b)=>{const s=read(app+f);if(!s.includes(a))throw Error(a);write(app+f,s.replaceAll(a,b))}
 const desktop='runtime/desktop.cjs',proj='runtime/projects.cjs',gw='gateway/gateway.js'
 for(const f of [desktop,gw,'runtime/project-model/index.cjs'])edit(f,"'MuseConnector","'MuseConnectorRelease")

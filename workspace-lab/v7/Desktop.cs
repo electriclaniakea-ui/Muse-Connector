@@ -47,7 +47,7 @@ class ChildView:AxHost {
  [StructLayout(LayoutKind.Sequential)] struct Entry{public uint id;public IntPtr name;public int state;}
  [DllImport("wtsapi32.dll",EntryPoint="WTSEnumerateSessionsW")]static extern bool Enumerate(IntPtr server,int reserved,int version,out IntPtr block,out int count);
  [DllImport("wtsapi32.dll")]static extern void WTSFreeMemory(IntPtr block);
- static int? SessionState(uint id){
+ internal static int? SessionState(uint id){
   IntPtr block;int count;
   if(!Enumerate(IntPtr.Zero,0,1,out block,out count))return null;
   try{
@@ -160,9 +160,9 @@ class ChildView:AxHost {
  internal static bool CanConnect(uint? expected,uint? current,string reason,bool allowFresh){
   return Matches(expected,current,reason)&&(expected.HasValue||allowFresh);
  }
- public void SetWorkbench(){
+ public void SetWorkbench(string ticket=null){
   dynamic c=GetOcx();
-  string cmd=Workbench.Command();
+  string cmd=Workbench.Command(ticket);
   c.SecuredSettings2.StartProgram=cmd;
   if((string)c.SecuredSettings2.StartProgram!=cmd)throw new InvalidOperationException("系统未确认初始程序，已取消新建");
   Log("workbench requested");

@@ -13,3 +13,7 @@
 /verify-110/
 /stage-120/
 /verify-120/
+
+/stage-200/
+/verify-200/
+/*.sha256

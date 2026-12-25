@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const app=path.resolve(process.argv[2])
 const {configs}=require(path.join(app,'MCP/catalog.cjs'))
 const {rpc}=require(path.join(app,'runtime/workspace-launch.cjs'))
-assert.equal(require(path.join(app,'package.json')).version,'1.2.0')
+assert.equal(require(path.join(app,'package.json')).version,'2.0.0')
 assert.deepEqual(configs.map(c=>c.id),['background','light','rdp'])
 async function verify(){
  const {discover}=await import(require('node:url').pathToFileURL(path.join(app,'runtime/mcp.mjs')))

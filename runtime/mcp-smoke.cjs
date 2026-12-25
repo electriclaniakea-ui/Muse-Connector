@@ -17,7 +17,7 @@ module.exports=async (ui,token,base)=>{
   await ui('document.querySelector("#tabs [data-tab=mcp]").click();demoConfig.click();mcpSave.click()');
   await wait('!mcpSave.disabled && serverList.querySelectorAll("details").length===1');
   assert.equal(await ui('serverList.querySelectorAll("input").length'),0);
-  await ui('projects.querySelector(".chosen").click()');
+  await ui('projects.querySelector(".chosen").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}));document.getElementById("menuDetails").click()');
   await wait('!projectEditor.hidden');
   await ui('document.querySelector("#tabs [data-tab=mcp]").click()');
   await wait('!mcpSave.disabled && serverList.querySelectorAll("input").length===2');
@@ -39,7 +39,7 @@ module.exports=async (ui,token,base)=>{
   await wait('reviewPage.hidden && review.hidden');
   const result=await request({name:'task_status',arguments:{id:job.id}});
   assert.equal(JSON.parse(result.output).text[0],'7');
-  await ui('projects.querySelector(".chosen").click()');
+  await ui('projects.querySelector(".chosen").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}));document.getElementById("menuDetails").click()');
   await wait('!libraryPage.hidden&&!projectEditor.hidden');
   await ui('document.querySelector("#tabs [data-tab=mcp]").click()');
   await ui('serverList.querySelector("input").click()');

@@ -37,13 +37,16 @@ module.exports=async (execute,countSkills)=>{
   console.log('PASS skill switch reflected in live HTTP catalog');
   await ui('library.click()');
   await wait('libraryPage.classList.contains("global")');
-  assert.equal(await ui('document.querySelectorAll("#tabs button:not([hidden])").length'),6);
+  assert.equal(await ui('document.querySelectorAll("#tabs button:not([hidden])").length'),7);
   assert.equal(await ui('skills.querySelectorAll("input").length'),0);
   await ui('document.querySelector("#tabs [data-tab=logs]").click()');
   assert.ok(await ui('logList.offsetHeight>0&&logList.children.length>0'));
   await ui('document.querySelector("#tabs [data-tab=mcp]").click()');
   assert.ok(await ui('servers.offsetHeight>0'));
   await ui('projects.lastElementChild.click()');
+  await wait('projects.lastElementChild.classList.contains("chosen")');
+  assert.ok(await ui('libraryPage.classList.contains("global")&&!servers.closest("[data-page]").hidden'));
+  await ui('projects.lastElementChild.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}));document.getElementById("menuDetails").click()');
   await wait('!projectEditor.hidden&&projects.lastElementChild.classList.contains("chosen")');
   await ui('document.getElementById("remove").click();deleteYes.click()');
   await wait('projects.children.length===1&&!overview.hidden');

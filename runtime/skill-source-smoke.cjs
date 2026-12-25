@@ -23,7 +23,7 @@ module.exports=async function verify(ui,root,base,token){
  await ui('addSkillSources.click()')
  await check('skillSources.querySelectorAll("section").length===1&&skills.innerText.includes("test-skill")')
  assert.equal((await catalog()).length,0)
- await ui('projects.querySelector(".chosen").click()')
+ await ui('projects.querySelector(".chosen").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}));document.getElementById("menuDetails").click()')
  await check('!projectEditor.hidden')
  await openSkills()
  await check('addSkillSources.hidden&&skillSources.hidden')

@@ -1,0 +1,54 @@
+name: Windows release 2.0.0
+on:
+  push:
+    branches: [main]
+    paths: [release-win/v2.0.0.md]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: npm ci --prefix runtime
+      - run: npm ci --prefix runtime/cherry-policy
+      - run: python -m pip install uv==0.13.7
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force runtime/.python-local,release-win/tools
+          Copy-Item (Get-Command uv.exe).Source runtime/.python-local/uv.exe
+          Invoke-WebRequest https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z -OutFile release-win/tools/nsis.7z
+          if ((Get-FileHash release-win/tools/nsis.7z).Hash -ne '9877DF902530F96357D13A7A31AE2B9DF67F48B11FFC9A1700A7C961574EC5FA') { throw 'NSIS checksum mismatch' }
+          7z x release-win/tools/nsis.7z -orelease-win/tools/nsis
+      - run: node release-win/build.cjs
+      - run: ./release-win/tools/nsis/makensis.exe /INPUTCHARSET UTF8 /V2 release-win/installer.nsi
+      - shell: pwsh
+        run: |
+          $exe = Get-Item release-win/Muse-Connector-Setup-2.0.0-x64.exe
+          $proc = Start-Process -FilePath $exe.FullName -ArgumentList '/S','/VERIFY' -WindowStyle Hidden -Wait -PassThru
+          if ($proc.ExitCode) { throw 'Verification install failed' }
+          "$((Get-FileHash $exe).Hash)  $($exe.Name)" | Set-Content "$exe.sha256" -Encoding ascii
+          node release-win/verify-workspace.cjs release-win/verify-200/bin/resources/app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            release-win/Muse-Connector-Setup-2.0.0-x64.exe*
+            release-win/v2.0.0.md
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+      - run: gh release create v2.0.0 Muse-Connector-Setup-2.0.0-x64.exe* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Muse Connector 2.0.0" --notes-file v2.0.0.md --latest
+        env:
+          GH_TOKEN: ${{ github.token }}

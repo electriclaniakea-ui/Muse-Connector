@@ -62,8 +62,8 @@ function manager(model,onChange){
   for(const s of sources)if(s.enabled&&!statuses.find(x=>x.id===s.id).error?.includes('ENOENT'))watch(s)
   return {available:all.map(({root,body,...rest})=>rest),skillSourceStatus:statuses}
  }
- function approved(){
-  const enabled=new Set(model.projects[model.active]?.enabled)
+ function approved(project=model.projects[model.active]){
+  const enabled=new Set(project?.enabled)
   return visible.filter(s=>enabled.has(s.name)).map(({root,name,description,body})=>({root,name,description,body}))
  }
  function folder(id){

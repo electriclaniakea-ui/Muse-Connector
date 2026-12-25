@@ -1,124 +1,394 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>Muse Connector</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#17191d;color:#eee;font:13px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}aside{width:292px;height:100vh;display:flex;flex-direction:column}header,footer{padding:16px 17px}header{font-size:17px;font-weight:600;border-bottom:1px solid #313237}header span{color:#94e4c2;margin-right:8px}main{overflow:auto;flex:1;padding:0 15px;scrollbar-width:thin}section,details{padding:12px 0;border-bottom:1px solid #303238}h3,summary{font-size:13px;margin:0 0 7px;font-weight:600;color:#d6d8dc}summary{cursor:pointer}button,select{font:inherit;color:inherit;border:none;background:#292c31;padding:6px 9px;cursor:pointer;border-radius:7px;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}button:hover{background:#373b42}button:disabled{opacity:.45;cursor:default}.row{display:flex;align-items:center;gap:5px;justify-content:space-between}.row button:first-child,.project{flex:1;text-align:left;background:none;min-width:0}.project{display:block;width:100%;margin:3px 0}.project:hover,.row button:first-child:hover{background:#252930}.project.chosen{background:#233d35;color:#a0f0cc}small,p,li{color:#a7adb6;font-size:12px;overflow-wrap:anywhere;margin:7px 0}label{display:flex;justify-content:space-between;padding:5px 6px;cursor:pointer}input{accent-color:#7bd4ac}footer{border-top:1px solid #313237}#toggle{font-weight:600;width:100%;background:#a4e7c9;color:#102c21;padding:9px;margin:7px 0}.active{color:#98e5c3}ul{list-style:none;padding:0}li strong{display:block;color:#eee}select{width:100%;margin:6px 0}#manual{width:100%;padding:8px;color:inherit;background:#24272b;border:1px solid #444;border-radius:6px;margin:6px 0}#note{color:#dfc99d}#path{user-select:all}.actions button{font-size:12px}
-
-#libraryPage{position:fixed;left:292px;right:0;top:0;bottom:0;background:#202329;overflow:auto;padding:32px clamp(24px,4vw,72px)}
-#libraryPage h1{font-size:25px;margin:0}#libraryPage h2{font-size:16px;margin:24px 0 10px}
-#libraryPage button{border:1px solid #454951}#presets{display:flex;flex-wrap:wrap;gap:7px}
-#libraryPage label{border:1px solid #393e46;background:#262a30;border-radius:10px;align-items:start;gap:9px;padding:13px}
-#libraryPage label:has(:checked){border-color:#4a8d77;background:#203730}
-#libraryPage label:hover{border-color:#9fb8b0}
-#libraryPage small{display:block;line-height:1.45;margin:4px 0 0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-#tools,#skills{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:9px}
-#filter{background:#15171c;color:white;padding:11px;border:1px solid #454951;border-radius:8px;width:100%;margin-top:14px}
-#libProject{color:#9be2c1}#libMessage{color:#efd29c}#libraryPage .row{align-items:start}
-#reviewPage{position:fixed;inset:0 0 0 292px;background:#202329;overflow:auto;padding:26px 36px;z-index:3}
-#bodyPreview{white-space:pre-wrap;overflow-wrap:anywhere;background:#faf9f6;color:#252831;padding:36px;line-height:1.8;font:16px/1.9 "Microsoft YaHei";border-radius:8px}
-#decision{flex-wrap:wrap;position:sticky;bottom:0;background:#202329;padding:12px 0;display:flex;gap:10px}
-#accept,#review{background:#acebcf;color:#132b24;font-weight:600}#review{width:100%}#reject{color:#ffbbad}
-#diff{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.7 Consolas,monospace}
-#diff span{display:block;padding:0 10px;background:#292d35}
-#diff .minus{background:#502b31;color:#ffc8c8}
-#diff .plus{background:#163f35;color:#b5f5d2}
-#draftTitle{overflow-wrap:anywhere}
-#bodyPreview.code{font:15px/1.7 Consolas,monospace;white-space:pre-wrap;tab-size:4;direction:ltr;unicode-bidi:isolate;background:#12151a;color:#e7efff;border:1px solid #444b58;padding:20px}
-#servers{margin:18px 0;border:1px solid #434b55;border-radius:12px;padding:15px}
-#servers h2{margin:0 0 8px}#servers summary{color:#afeacc}
-#config{box-sizing:border-box;background:#15171c;color:#eee;width:100%;min-height:155px;border:1px solid #525966;padding:12px;border-radius:7px;font:14px/1.6 Consolas,monospace;resize:vertical}
-#serverList summary{font-size:14px}#serverList pre{white-space:pre-wrap;overflow-wrap:anywhere}
-#serverList label{margin-top:7px}#serverList button,#servers>details button{margin:5px 6px 5px 0}
-#serverList .serverPath{user-select:text}#mcpSave{background:#95dfbe;color:#12271e}
-#mode{border:1px solid #527666;background:#203730;color:#b9f7dc;padding:9px 12px;font-weight:600;width:100%}
-#mode option{background:#252931;color:white}
-#modeHint{line-height:1.55;min-height:36px}
-#mode[data-mode=all]{border-color:#ab7042;background:#423123;color:#ffdaac}
-#history button{padding:3px 8px;margin-left:6px;font-size:11px}
+:root{
+ color-scheme:light;--rail:292px;--bg:#ffffff;--side:#f6f6f5;--surface:#ffffff;--hover:#eeeeec;
+ --edge:#dededb;--line:#e7e7e4;--text:#202120;--sub:#505350;--muted:#666963;
+ --accent:#202321;--on-accent:#ffffff;--primary-hover:#393d39;--selected:#e6e7e4;
+ --good:#167353;--warn:#87500e;--bad:#b02938;--caution:#fff3dd;--danger:#ffebed;--success:#e0f6ea;
+ --control:#c6c8c3;--strong:#92978f;--shadow:0 5px 22px #15191816,0 1px 4px #1519180b;
+ --radius:8px;--mono:Consolas,"Microsoft YaHei UI",monospace;
+ font:14px/1.55 "Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;
+ background:var(--bg);color:var(--text);accent-color:var(--accent);scrollbar-color:var(--control) transparent
+}
+:root[data-palette="dark"]{
+ color-scheme:dark;--bg:#141414;--side:#0e0e0e;--surface:#1c1c1c;--hover:#272727;
+ --edge:#343434;--line:#2a2a2a;--text:#f1f1ee;--sub:#c2c3bf;--muted:#a1a29f;
+ --accent:#eeeeeb;--on-accent:#171817;--primary-hover:#ffffff;--selected:#30312f;
+ --good:#83d8b0;--warn:#efbf81;--bad:#ffa1a3;--caution:#392b19;--danger:#402427;--success:#19382d;
+ --control:#454644;--strong:#71736f;--shadow:0 6px 24px #0006
+}
+*{box-sizing:border-box;scrollbar-width:thin}
 [hidden]{display:none!important}
-#reviewPage{inset:0;margin:auto;width:min(820px,93vw);height:min(760px,92vh);max-height:92vh;color:#edf0f5;display:flex;flex-direction:column;padding:0;border:1px solid #46525a;border-radius:16px;overflow:hidden;box-shadow:0 20px 70px #0007}
-#reviewPage::backdrop{background:#0b1016ad}
-#reviewHeader,#decision{flex:none;padding:16px 22px;align-items:center}
-#reviewHeader{border-bottom:1px solid #41474c;color:#adedd2;font-size:15px}
-#reviewLabel{color:#bccad5;max-width:72%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#previewScroll{flex:1;min-height:0;overflow:auto;padding:0 22px;user-select:text}
-#scope{font-size:14px;color:#c9d4de}
-#decision{border-top:1px solid #41474c;position:static}
-#decision button{padding:10px 18px}
-#rememberTerminal{background:#193e35;border:1px solid #67c8a4;color:#bcf7df;font-weight:600;flex:1}
+body,h1,h2,h3,ul,ol,pre{margin:0}
+body{overflow:hidden}
+h1,h2,h3,strong,summary{font-weight:600}
+h1{font-size:25px;letter-spacing:-.5px}
+h2{font-size:17px;margin:24px 0 10px}
+h3,summary{font-size:14px}
+p,small{color:var(--sub);overflow-wrap:anywhere;font-size:13px;margin:6px 0;line-height:1.65}
+small{font-size:12px;color:var(--muted)}
+p:empty{display:none}
+button,input,textarea,select{font:inherit;color:inherit}
+button,select,summary,label{cursor:pointer}
+button,select{border:1px solid var(--edge);background:var(--surface);border-radius:var(--radius);padding:6px 12px;line-height:20px;font-size:13px;font-weight:500;max-width:100%;overflow-wrap:anywhere}
+button:hover:not(:disabled),select:hover:not(:disabled){background:var(--hover);border-color:var(--strong);color:var(--text)}
+button:active:not(:disabled){filter:brightness(.88)}
+button:disabled,select:disabled{opacity:.48;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=checkbox],input[type=radio]{width:16px;height:16px;margin:3px 0;flex:none;cursor:pointer}
+input:not([type]),input[type=search],textarea{background:var(--side);width:100%;min-width:0;border:1px solid var(--control);border-radius:var(--radius);padding:10px 12px}
+input::placeholder{color:var(--muted)}
+input:not([type]):focus,input[type=search]:focus,textarea:focus{border-color:var(--accent);outline:0}
+.row,.actions,#decision,.sourceActions,header{display:flex;align-items:center;gap:8px}
+.row{justify-content:space-between}
+.row>*{min-width:0}
+.actions,.sourceActions,#decision{flex-wrap:wrap}
+.actions{margin:10px 0}
+svg{display:block;flex:none}
+:is(#toggle,#review,#confirmAdd,#saveProject,#saveConnection,#addSkillSources,#mcpScan,#mcpSave,#mcpImport,#accept){
+ background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600
+}
+:is(#toggle,#review,#confirmAdd,#saveProject,#saveConnection,#addSkillSources,#mcpScan,#mcpSave,#mcpImport,#accept):hover:not(:disabled){
+ background:var(--primary-hover);color:var(--on-accent);border-color:transparent
+}
+:is(#remove,#deleteYes,#reject,#stopTerminal,#jobs button,.sourceActions button:last-child,#folderList button){color:var(--bad)}
+@media(prefers-reduced-motion:no-preference){button,select,summary,label{transition:background-color .14s,border-color .14s,color .14s}}
+
+/* Workspace */
+aside,#picker{width:var(--rail);height:100vh;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--edge);font-size:13px}
+header{padding:16px 14px 14px 18px;font:600 16px/1.4 "Segoe UI Variable","Segoe UI",sans-serif;letter-spacing:-.3px;gap:10px}
+header>svg{color:var(--accent)}
+#collapseRail{margin-left:auto;display:grid;place-items:center;width:30px;height:30px;padding:0}
+aside main{overflow:auto;min-height:0;flex:1;padding:0 15px}
+aside section{padding:13px 0;border-top:1px solid var(--line)}
+aside h3{font-size:12px;color:var(--sub);letter-spacing:.04em}
+aside button:not(#toggle,#review,#confirmAdd,#cancel,#refreshThreads){background:transparent;border-color:transparent;color:var(--sub);padding:4px 7px}
+aside button:not(#toggle,#review,#confirmAdd):hover:not(:disabled){color:var(--text);background:var(--hover)}
+aside .row button{font-size:12px}
+#projects,#pinned:not(:empty){margin-top:5px}
+#projects:empty,#pinned:empty{display:none}
+#projects .project,#pinned .row button:first-child{display:flex;align-items:center;text-align:left;width:100%;gap:8px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#projects .project{padding:8px 9px;margin:2px 0}
+#projects .project span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#projects .project small{margin:0;font-size:11px}
+#projects .project.chosen{color:var(--text);background:var(--selected);font-weight:600}
+#projects .project.chosen :is(svg,small){color:var(--accent)}
+#pinned .row{gap:2px}
+#pinned .row button:first-child{display:block;flex:1}
+#pinned .row button:not(:first-child){flex:none}
+#pinned .row small{padding-left:7px;margin:0 0 5px}
+#feedback{color:var(--good)!important}
+#jobs details{padding:10px 0;border-bottom:1px solid var(--line)}
+#jobs summary{overflow-wrap:anywhere;color:var(--text)}
+#jobs pre{max-height:172px;overflow:auto}
+#taskCount,#queueCount{margin:0}
+#queueList{max-height:104px;overflow:auto;padding-left:21px;color:var(--warn)}
+#queueList:not(:empty){margin-top:6px}
+#mode{margin:8px 0 4px;width:100%;padding:7px 10px}
+#mode[data-mode=all]{color:var(--warn);background:var(--caution);border-color:var(--warn)}
+#mode option{background:var(--surface);color:var(--text)}
+footer{padding:12px 15px;border-top:1px solid var(--line);overflow:auto;max-height:50vh}
+#state{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub);margin:2px 2px 9px}
+#state:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted)}
+#state.active:before{background:var(--good)}
+#toggle,#review{width:100%;min-height:35px}
+#review{margin-bottom:10px}
+#state.active+#toggle{background:var(--surface);border-color:var(--edge);color:var(--sub)}
+#state.active+#toggle:hover{background:var(--hover);color:var(--bad)}
+footer .actions{justify-content:space-between;gap:2px;margin:6px 0}
+footer .actions button{font-size:12px}
+#helpBox{font-size:12px;color:var(--muted);max-height:60px;overflow:auto;margin:0 4px}
+#note{font-size:12px;color:var(--warn);margin:0}
+
+#library{display:flex;align-items:center;gap:9px;width:100%;text-align:left;margin-top:6px}
+#picker{position:fixed;inset:0 auto 0 0;z-index:6;padding:14px;gap:12px}
+#pickerTitle{font-size:16px}
+#choices{overflow:auto;min-height:0;flex:1}
+#choices label{display:flex;align-items:center;gap:8px;padding:9px 7px;border-radius:var(--radius);overflow-wrap:anywhere}
+#choices small{margin-left:auto}
+#choices label:has(:disabled){color:var(--muted)}
+#choices label:has(:checked){background:var(--selected)}
+#pickerBottom{border-top:1px solid var(--edge)}
+#pickStatus{max-height:70px;overflow:auto;color:var(--accent)}
+#pickActions{display:grid;grid-template-columns:1fr 2fr;gap:8px}
+:root.compact{--rail:56px}
+.compact aside main,.compact header>span,.compact header>svg,.compact footer>#helpBox{display:none}
+.compact header{padding:15px 0;justify-content:center}
+.compact #collapseRail{margin:0;transform:rotate(180deg)}
+.compact footer{margin-top:auto;padding:10px 5px;display:grid;justify-items:center}
+.compact #state,.compact #library,.compact #review{font-size:0;gap:0;justify-content:center}
+.compact #review:before{content:"审批";font-size:12px}
+.compact #review{padding:6px 0}
+@media(max-height:720px){aside section{padding:8px 0}footer{padding:8px 14px}#helpBox{max-height:38px}header{padding-block:10px}}
+
+/* Settings and catalog */
+#libraryPage{position:fixed;inset:0 0 0 var(--rail);background:var(--bg)}
+#libraryPage>.row{align-items:center}
+#libProject{font-size:13px;margin:2px 0;color:var(--sub)}
+#done{color:var(--sub);background:transparent}
+#tabs{display:flex}
+#tabs button{display:flex;align-items:center;gap:7px;background:transparent;color:var(--muted);padding:10px 14px;border:0;border-radius:6px 6px 0 0}
+#tabs button:hover{background:var(--surface);color:var(--text)}
+#tabs button.chosen{color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+#libMessage:not(:empty),#mcpChanged:not([hidden]),#deleteBox{padding:10px 14px;border-radius:var(--radius);background:var(--caution);color:var(--warn);margin-bottom:15px}
+#deleteBox{background:var(--danger)}
+#deleteMessage{color:var(--bad)}
+#libraryPage .row h2{margin:0;flex:1}
+#libraryPage .field{display:grid;gap:8px;margin:16px 0;cursor:default}
+#projectIndex,#folderList,#serverList,#skills,#skillSources{margin:14px 0 20px}
+#folderList .row,#projectIndex button{padding:12px 14px;text-align:left;background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius);margin-bottom:6px}
+#projectIndex button{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:14px}
+#projectIndex button:after{content:"›";font-size:20px;color:var(--muted)}
+#projectIndex button:hover{background:var(--hover)}
+#folderList span,#path,.serverPath,.sourceRoot,#mcpRoots,#draftPath{font:12px/1.65 var(--mono);overflow-wrap:anywhere;color:var(--sub);user-select:text}
+#folderList button{flex:none}
+#overview{margin-top:20px}
+#enabledList{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+#enabledList span{padding:4px 9px;color:var(--accent);background:var(--selected);border-radius:6px;font-size:12px}
+details{padding:14px 0;border-bottom:1px solid var(--edge)}
+summary{overflow-wrap:anywhere}
+summary::marker{color:var(--muted);font-size:.8em}
+summary:hover{color:var(--accent)}
+details[open]>summary{margin-bottom:10px}
+#events,#logList{list-style:none;padding:0}
+#events li,#logList li,#history p{border-bottom:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere;color:var(--sub)}
+#history button{margin-left:10px}
+#servers{padding:0}
+#servers>h2{display:none}
+#mcpCount{font-weight:600;color:var(--text);font-size:15px}
+#folderMcp{margin:18px 0 0}
+#folderMcp button,#editor button{margin:0 6px 6px 0}
+#mcpResults{white-space:pre-wrap;color:var(--good);font-size:13px}
+#folderMcp article{overflow-wrap:anywhere;font-size:12px;color:var(--sub);border-top:1px solid var(--edge);padding:10px 0}
+#folderMcp article:first-child{margin-top:12px}
+#folderMcp article details{padding:7px 0 0;border:0}
+#folderMcp article summary{font-weight:500;font-size:13px;color:var(--accent)}
+#folderMcp article:has(input:checked){color:var(--text)}
+#folderMcp label,#autoConnect{align-items:center}
+#mcpConfirm p{color:var(--warn)}
+#config{font:13px/1.6 var(--mono);min-height:170px;resize:vertical;margin:6px 0 10px}
+#serverList:not(:empty),#skills:not(:empty){border:1px solid var(--edge);border-radius:12px;background:var(--surface);padding:0 18px}
+#serverList details{padding:14px 0}
+#serverList>details:last-child,#serverList .mcpServiceRow:last-child details{border-bottom:0}
+#serverList summary{line-height:32px;font-size:14px}
+#serverList summary .meta{font-size:12px;font-weight:400;color:var(--sub);margin-left:12px}
+#serverList summary .enabled{color:var(--good)}
+#serverList button{margin-right:5px}
+#serverList .mcpServiceRow{position:relative}
+#serverList .mcpServiceRow summary{padding-right:95px;min-height:32px}
+#serverList .mcpServiceRow>button{position:absolute;right:0;top:14px;margin:0;min-width:82px;padding:5px 12px;background:var(--hover)}
+#serverList .mcpServiceRow>button:hover{border-color:var(--accent)}
+#serverList .mcpServiceRow:not(:has(input:checked))>button{background:var(--selected);color:var(--accent)}
+#serverList .mcpServiceRow:has(input:checked)>button:hover{color:var(--bad);border-color:var(--bad)}
+#libraryPage label:not(.field){display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:11px 0;overflow-wrap:anywhere}
+#libraryPage label>div{min-width:0;flex:1}
+#libraryPage label small{display:block;font-weight:400;margin:3px 0 0;color:var(--sub)}
+#libraryPage:not(.global) :is(#skills,#serverList) label:hover{color:var(--accent)}
+#libraryPage.global :is(#skills,#serverList) label{cursor:default}
+#serverList label{border-top:1px solid var(--line)}
+#serverList label:has(:checked),#skills label:has(:checked){color:var(--accent)}
+#libraryPage #folderMcp label{justify-content:flex-start;color:var(--text);font-size:14px}
+#filter{max-width:100%;margin-bottom:18px}
+#skillSources section{margin:8px 0;padding:14px;background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius)}
+#skillSources .sourceActions{margin-top:10px}
+.sourceActions button:last-child{margin-left:auto}
+#skills .skillCard{flex-direction:column;min-width:0;padding:4px 0 13px;border-bottom:1px solid var(--edge)}
+#skills .skillCard:last-child{border:none}
+#skills .files{padding:0;border:none;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+#skills .files summary{color:var(--accent);font-weight:400;font-size:12px}
+#skills .files div{user-select:text}
+#skills:has(.skillCard):not(:has(.skillCard[style*="flex"])):after{content:"没有匹配的技能";display:block;padding:20px;color:var(--sub)}
+@media(max-width:1080px){
+ #tabs button{padding:9px 10px;gap:5px}
+ #tabs svg{display:none}
+ #libraryPage .row{flex-wrap:wrap}
+ #serverList summary .meta{display:block;margin:0 0 0 15px;line-height:20px}
+}
+
+/* Approval dock */
+pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.55 var(--mono);padding:12px;border-radius:var(--radius);background:var(--side);margin:8px 0}
+#reviewPage{position:fixed;inset:auto 0 0 var(--rail);width:calc(100% - var(--rail));margin:0;max-width:none;max-height:none;height:var(--dock,25vh);z-index:3;display:flex;flex-direction:column;background:var(--bg);color:var(--text);border:0;border-top:1px solid var(--edge);box-shadow:0 -6px 18px #0002;padding:0;overflow:auto}
+#reviewHeader,#decision{flex:none;padding:7px 16px;background:var(--surface);border-bottom:1px solid var(--edge)}
+#reviewHeader:focus{outline:none}
+#requestCount{font-size:13px}
+#reviewLabel{flex:1;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;margin:0 6px;color:var(--sub)}
+#expandReview{padding:3px 9px;color:var(--accent);flex:none}
+#previewScroll{padding:7px 16px;min-height:58px;overflow:auto;flex:1;user-select:text}
+#draftTitle{font-size:14px;margin:0;overflow-wrap:anywhere}
+#draftPath,#scope,#riskSummary{margin:2px 0;font-size:12px;line-height:1.55}
+#riskSummary,#grantWarning{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--warn);font-size:13px}
+#grantWarning{padding:6px 16px;background:var(--caution);max-height:84px;overflow:auto;flex:none}
+#decision{border-bottom:0;border-top:1px solid var(--edge)}
+#decision button{padding:5px 12px}
+#rememberTerminal{color:var(--warn);background:transparent}
 #later{margin-left:auto}
-#queueList{max-height:104px;overflow:auto;margin:0;padding-left:20px}
-#helpBox{margin-top:10px;padding:8px 10px;background:#22262c;border:1px solid #343b44;border-radius:8px;font-size:12px;color:#b5c0cd;height:76px;overflow:auto}
-#note{margin:0}#note:not(:empty)+#hint{display:none}
-#helpBox:has(#hint.active) #note{display:none}
-#helpBox #hint.active{display:block}
-#reviewPage{inset:auto 0 0 292px;margin:0;width:calc(100% - 292px);max-width:none;max-height:none;height:var(--dock,25vh);border-radius:10px 10px 0 0;box-shadow:none}
-#reviewHeader{padding:4px 12px;outline:none;font-size:13px}
-#reviewLabel{flex:1;overflow:hidden;margin:0 6px}
-#expandReview{padding:3px 8px;color:#a8e8d0}
-#decision{padding:6px 12px;gap:6px}
-#decision button{padding:6px 10px}
-#previewScroll{padding:0 12px;display:flex;flex-direction:column}
-#previewScroll>*{flex:none}
-#draftTitle,#draftPath,#scope{margin:3px 0;font-size:12px}
-#draftTitle{font-size:14px}
-#bodyPreview,#bodyPreview.code{padding:6px 10px;margin:4px 0;font:13px/1.5 Consolas,"Microsoft YaHei",monospace}
-#reviewPage:not(.expanded) :is(#draftPath,#scope){display:none}
-#reviewPage:not(.expanded) #bodyPreview.code{order:-1}
-#reviewPage:not(.expanded) #draftTitle{margin:2px 0}
-#riskSummary{white-space:pre-wrap;overflow-wrap:anywhere;color:#ffdaac;font-size:13px;order:-2;padding:4px 0}
-#grantWarning{color:#ffdaac;font-size:12px;padding:0 12px}
-#jobs details{padding:6px 0}#jobs summary{overflow-wrap:anywhere}
-#jobs pre{font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#101317;max-height:168px;overflow:auto;user-select:text;padding:7px}
-#jobs button{color:#ffc3b5;padding:3px 7px}
-#taskBox h3{margin:0}#taskCount{color:#9ce3c4;margin:0}
-#lastJobs{color:#a7adb6;font-size:12px;overflow-wrap:anywhere;margin-top:5px}
-#lastJobs summary{font-size:12px;color:#b5beca;margin:0}
-#lastJobs details{border:0;padding:3px 0}
-#skills .skillCard{min-width:0;flex-direction:column}
-#skills .skillCard label{flex:1;gap:8px}
-#skills .skillCard label div{min-width:0;overflow-wrap:anywhere}
-#skills .files{margin:0 4px;padding:6px 3px;border:0;overflow-wrap:anywhere;font-size:12px;color:#acb8c8}
-#skills .files summary{font-size:12px;color:#9de4c3;margin:0}
-#skills .files div{user-select:text;margin-top:6px}
-#library{width:100%;margin-top:8px;text-align:left;font-weight:600;background:transparent;color:#cfdbda}
-#library:hover,#tabs button:hover{background:#30363d}
-#tabs{display:flex;gap:4px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #40454d;position:sticky;top:-1px;background:#202329;z-index:1}
-#tabs button{border:0;background:transparent;padding:8px 14px}
-#tabs button.chosen,#libraryPage #saveProject,#libraryPage #saveConnection{background:#a4e7c9;color:#102c21;font-weight:600}
-#libraryPage .field{display:grid;gap:8px;border:0;background:none;margin:12px 0;padding:0;font-size:14px}
-.field input{background:#16191e;border:1px solid #46515a;color:white;border-radius:8px;padding:10px 12px;font:inherit;width:100%;min-width:0}
-#folderList .row{align-items:center;margin:5px 0;background:#282d34;border-radius:8px;padding:8px}
-#folderList span{flex:1;overflow-wrap:anywhere;user-select:text}
-#overview{margin-top:16px}#overview summary{font-size:14px}
-#enabledList{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-#enabledList span{padding:4px 9px;background:#253c37;color:#aaeacd;border-radius:6px}
-#events li,#logList li,#history p{border-bottom:1px solid #333942;padding:8px 0}
-#remove{color:#ffb6ad}#projects .chosen{font-weight:600}
-#taskBox,#projects{scroll-margin-top:8px}footer{padding:10px 15px}#helpBox{height:60px}
-#projectIndex button{display:block;width:100%;text-align:left;padding:12px;margin:7px 0}
-#folderList .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
-#folderList span{font:13px/1.6 Consolas,"Microsoft YaHei",sans-serif}
-#folderList button,#deleteYes{color:#ffc4b7}
-#deleteBox{padding:12px;background:#3a2729;border-radius:9px;margin:10px 0}
-#deleteMessage{color:#ffdbcf}
-#libraryPage.global #skills label,#libraryPage.global #serverList label{cursor:default}
-#libraryPage.global #skills label:hover,#libraryPage.global #serverList label:hover{border-color:#454951}
-#skillSources .sourceRoot{font-weight:600;word-break:break-all}
-#skillSources section{margin:8px 0;padding:12px;background:#24292f;border:1px solid #454951;border-radius:10px}
-#skillSources small{display:block;line-height:1.55;margin:5px 0;color:#b6c6c4}
-#skillSources .sourceActions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-#skillSources button{font-size:13px;padding:5px 10px}
-#skillSources button:last-child{margin-left:auto;color:#ffa9a0}
-#addSkillSources{background:#a4e7c9;color:#102c21}
-</style><aside><header><span>◈</span>Muse Connector</header><main><section><div class="row"><h3>项目</h3><button id="add">＋ 新建项目</button></div><div id="projects"></div>
-</section>
-<section><div class="row"><h3>项目侧对话</h3><button id="scan">＋ 关联旁聊</button></div><p id="feedback" role="status" style="color:#a4e7c9"></p><div id="pinned"></div><div id="picker" hidden><select aria-label="选择旁聊" id="choices"></select><input id="manual" placeholder="或输入旁聊完整标题" maxlength="256"><button id="pin">保存到本项目</button> <button id="cancel">取消</button></div></section>
-<section id="taskBox" data-help="后台运行的 Python 和 PowerShell 任务在这里显示。展开任务可看输出或停止执行。"><div class="row"><h3>后台任务</h3><small id="taskCount">空闲</small></div><div id="jobs"></div><div id="lastJobs"></div></section><section><div class="row"><h3>审批队列</h3><small id="queueCount">暂无请求</small></div><ol id="queueList"></ol></section>
-<section><h3>审批模式</h3><select id="mode" aria-label="审批模式"><option value="all">全部允许</option><option value="smart" selected>智能批准</option><option value="ask">全部提问</option><option value="read">只读</option></select><button hidden id="revokeDiagnosis" style="width:100%">撤销只读诊断授权</button><button hidden id="revokePython" style="width:100%">结束 Python 会话</button></section>
-</main>
-<footer><button id="review" hidden>查看待审批内容</button><div id="state">工具未启动</div><button id="toggle">连接本机工具</button><div class="actions"><button id="copy" title="复制通用协作偏好，粘贴到 Muse 对话">复制指令</button> <button id="reload">刷新</button> <button id="browser">浏览器打开</button></div><div id="helpBox"><p id="note" role="status"></p><div id="hint">悬停或聚焦左侧控件查看说明</div></div><button id="library">⚙　设置</button></footer></aside><div id="libraryPage" hidden>
-<div class="row"><div><h1 id="pageTitle">设置</h1><p id="libProject"></p></div><button id="done">返回对话　×</button></div>
-<nav id="tabs"><button data-tab="project">项目</button><button data-tab="skills">Skills</button><button data-tab="mcp">MCP</button><button data-tab="network">连接</button><button data-tab="logs">日志</button><button data-tab="guide">协作说明</button></nav><p id="libMessage" role="status"></p>
-<div data-page="project"><div id="globalProjects"><div class="row"><h2>所有项目</h2><button id="newGlobal">＋ 新建项目</button></div><p>选择项目以管理目录、技能和 MCP 授权。切换项目会停止当前连接。</p><div id="projectIndex"></div></div><div id="projectEditor">
+#chart{max-height:440px}
+#bodyPreview:not(.code){font-family:inherit;font-size:14px;line-height:1.75}
+#diff span{display:block;padding:1px 8px}
+#diff .minus{background:var(--danger);color:var(--bad)}
+#diff .plus{background:var(--success);color:var(--good)}
+#reviewPage.expanded #previewScroll{padding:16px 22px}
+#reviewPage.expanded #draftTitle{font-size:18px}
+#reviewPage.expanded #scope{font-size:14px}
+#reviewPage.expanded #bodyPreview{padding:16px}
+
+/* Project list, scrollable conversations, activity and connection controls */
+aside{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto;overflow:hidden}
+aside main{scrollbar-gutter:stable;overflow-x:hidden;overflow-y:auto;padding:0 10px 0 15px}
+aside header{padding-block:16px}
+.spaces{min-width:0;margin:0 0 10px;position:relative;padding:0 10px 10px 14px;border-bottom:1px solid var(--line)}
+.spaces>.row{margin-right:6px}
+#projects{max-height:clamp(88px,27vh,360px);overflow:auto;scrollbar-gutter:stable;padding:2px 3px 2px 0;margin-top:4px}
+#projects .project{position:relative;padding:8px 10px;gap:10px}
+#projects .project small{font-size:11px;color:var(--muted);flex-shrink:0}
+#projects .project.chosen{background:var(--selected);color:var(--text)}
+#projects .project.chosen:before{content:"";position:absolute;left:0;width:3px;height:15px;background:var(--text);border-radius:3px}
+#projects .project.menuTarget{outline:1px solid var(--strong);outline-offset:-1px}
+#projectMenu{position:fixed;z-index:30;width:190px;border-radius:11px;border:1px solid var(--edge);padding:5px;background:var(--surface);box-shadow:var(--shadow)}
+#menuProjectName{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding:4px 9px;margin:0}
+#projectMenu button{width:100%;display:flex;align-items:center;gap:10px;padding:7px 10px;text-align:left;border:none;background:transparent;color:var(--text)}
+#projectMenu button:hover,#projectMenu button:focus-visible{background:var(--hover)}
+#projectMenu #menuDelete{color:var(--bad)}
+#projectMenu #menuDelete:hover{background:var(--danger)}
+@media(max-height:680px){#projects{max-height:21vh}.spaces{margin-bottom:6px;padding-bottom:5px}}
+#threadsPanel{border:none;padding:0}
+#pinned .row:has(button:first-child){padding:3px 0}
+#pinned .row:has(small){padding-bottom:8px}
+#pinned .row button:first-child{padding:7px 8px;color:var(--text)}
+#pinned .row button:not(:first-child){font-size:11px;color:var(--muted);padding:4px}
+#pinned .row:first-child{margin-top:6px}
+.emptyChats{padding:18px 6px;color:var(--muted);font-size:12px;text-align:center}
+#pinned:not(:empty)~.emptyChats{display:none}
+#activity{padding:7px 14px;max-height:30vh;overflow:auto;scrollbar-gutter:stable}
+#activity>details{padding:0;border:0}
+#activity>details>summary{display:flex;align-items:center;gap:9px;margin:0;padding:8px 2px;font-size:13px;font-weight:500}
+#activity>details>summary:after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1px 1px 0;transform:rotate(45deg);margin:-3px 3px 0 0}
+#activity>details[open]>summary:after{transform:rotate(225deg);margin-top:3px}
+#activity summary small{margin-left:auto}
+#activity summary svg{color:var(--muted)}
+#queueBox:has(li) summary small{color:var(--warn)}
+#taskCount{color:var(--good)}
+#queueList{margin:0 3px}
+aside footer{padding:9px 14px;flex:none;overflow-y:auto;scrollbar-gutter:stable}
+.modeRow,.connectRow,.railTools{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.modeRow{flex-wrap:wrap;margin-bottom:6px}
+.modeRow label{font-size:12px;color:var(--sub)}
+#mode{width:auto;padding:4px 8px;margin:0;background:var(--surface)}
+#mode[data-mode=all]{background:var(--caution)}
+.connectRow #state{margin:0}
+.connectRow #toggle{width:auto;min-height:30px;padding:4px 10px;font-size:12px}
+.railTools{margin-top:10px;padding-top:7px;border-top:1px solid var(--line)}
+.railTools #library{width:auto;gap:5px;margin:0}
+.railTools .actions{margin:0;flex-wrap:nowrap;gap:0}
+aside .railTools button:not(#toggle,#review,#confirmAdd,#cancel,#refreshThreads){font-size:12px;padding:4px 5px;white-space:nowrap}
+#helpBox{margin:0}
+#note:not(:empty){margin-top:7px}
+#hint{display:none;position:fixed;left:10px;width:270px;z-index:20;pointer-events:none;overflow-wrap:anywhere;border-radius:8px;border:1px solid var(--edge);background:var(--surface);color:var(--text);padding:8px 11px;font-size:12px;box-shadow:0 6px 14px #0005}
+#hint.active{display:block}
+#hint{max-height:40vh;overflow:hidden}
+#settingsContent{min-height:0;min-width:0}
+.compact aside{display:flex}
+.compact .spaces,.compact #activity,.compact .modeRow,.compact .railTools .actions,.compact .connectRow #toggle,.compact #hint{display:none}
+.compact aside footer{display:flex;flex-direction:column;align-items:center;scrollbar-gutter:auto}
+.compact .connectRow,.compact .railTools{display:flex}
+.compact .railTools #library{font-size:0!important;gap:0}.compact #library svg{display:block}
+.compact .connectRow #state{height:12px}
+.compact #review{min-width:38px}
+
+/* Dedicated settings navigation and independent content scrolling. */
+#libraryPage{display:grid;grid-template-columns:170px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);padding:0;overflow:hidden}
+#libraryPage .settingsHead{grid-column:1/-1;padding:19px 30px;border-bottom:1px solid var(--line)}
+#libProject{font-size:12px;color:var(--accent);margin:0}
+#pageTitle{font-size:22px}
+#tabs{position:static;flex-direction:column;gap:5px;margin:0;padding:22px 12px;border:none;border-right:1px solid var(--line);background:var(--side);overflow:auto;flex-wrap:nowrap}
+#tabs button{border-radius:7px;padding:10px 12px;gap:10px;flex:none}
+#tabs svg{display:block}
+#tabs button.chosen{background:var(--selected);color:var(--accent);box-shadow:none}
+#settingsContent{overflow:auto;scrollbar-gutter:stable;padding:24px clamp(20px,3vw,48px) 56px}
+#settingsContent>[data-page],#libMessage{max-width:1040px;margin-inline:auto}
+#settingsContent h2:first-child{margin-top:0}
+#serviceTools{display:flex;gap:10px;margin-top:18px}
+#serviceTools input{flex:1}
+#serviceScope[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+#noServers{padding:24px;text-align:center}
+#serverList summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;line-height:1.5}
+#serverList summary:before{content:"";width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}
+#serverList details[open] summary:before{transform:rotate(45deg)}
+#serverList summary .meta{margin-left:auto;font-weight:400}
+#serverList label{margin-left:18px}
+#serverList .mcpServiceRow summary{padding-right:100px}
+#serverList .mcpServiceRow>button{border-radius:16px}
+#serverList details[open]{padding-bottom:20px}
+#sourcesGroup{margin:12px 0}
+#skills:not(:empty){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr));gap:12px;background:transparent;border:0;padding:0;align-items:start}
+#skills .skillCard,#skills .skillCard:last-child{background:var(--surface);border:1px solid var(--edge);border-radius:10px;padding:0 16px 14px}
+#skills .skillCard:has(:checked){border-color:var(--strong);background:var(--selected)}
+#skills .files{margin-top:auto}
+#skills .skillCard label{font-weight:600}
+#projectIndex{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
+#projectIndex button{margin:0;min-height:64px}
+@media(max-width:1150px){
+ #libraryPage{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+ #tabs{flex-direction:row;padding:8px 18px;gap:4px;flex-wrap:wrap;border:0}
+ #tabs button{padding:7px 10px}
+ #tabs svg{display:none}
+ #libraryPage .settingsHead{padding:12px 22px}
+ #settingsContent{padding:18px 22px 36px}
+}
+@media(max-height:680px){
+ aside header{padding-block:8px}
+ #activity{max-height:24vh}
+
+ aside footer{max-height:36vh}
+}
+
+#appearance{margin:0;padding:0;border:0;min-width:0}
+#appearance legend{padding:0;font-size:16px;font-weight:600}
+.themeOptions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,1.6vw,22px);max-width:790px;margin-top:18px}
+#libraryPage #appearance label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px 5px;padding:0 0 10px;min-width:0}
+#appearance label>span:not(.swatch){padding-left:3px}
+#appearance input{margin:0 3px 0 0}
+.swatch{grid-column:1/-1;display:block;position:relative;aspect-ratio:1.55;overflow:hidden;border:1px solid var(--edge);border-radius:12px;background:#fcfcfb;box-shadow:0 1px 3px #0001}
+.swatch:before,.swatch:after{content:"";position:absolute;inset:0;background:
+ radial-gradient(circle at 10% 14%,var(--ink) 0 2.4%,transparent 2.8%),
+ linear-gradient(var(--ink),var(--ink)) 62% 15%/37% 6% no-repeat,
+ linear-gradient(var(--row),var(--row)) 8% 34%/25% 12% no-repeat,
+ linear-gradient(var(--row),var(--row)) 83% 36%/53% 4% no-repeat,
+ linear-gradient(var(--row),var(--row)) 66% 49%/40% 4% no-repeat,
+ linear-gradient(var(--ink),var(--ink)) 53% 79%/23% 11% no-repeat,
+ linear-gradient(to right,var(--pane) 34%,var(--page) 34%)}
+.swatch:before{--page:#fff;--pane:#f2f2f0;--row:#dddeda;--ink:#272826}
+.swatch:after{--page:#171717;--pane:#0b0b0b;--row:#3a3a3a;--ink:#efefed}
+.swatch.light:after{display:none}
+.swatch.system:after{clip-path:polygon(60% 0,100% 0,100% 100%,40% 100%)}
+#appearance label:hover .swatch{border-color:var(--strong)}
+#appearance label:has(:checked) .swatch{outline:2px solid var(--text);outline-offset:3px}
+#appearance label:has(:checked){font-weight:600}
+#appearance input:focus-visible{outline-offset:3px}
+#appearanceStatus{color:var(--sub)}
+</style><aside><header><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10v4m4-9v14m4-16v18m4-14v10m4-12v14m4-9v4"/></svg><span>Muse Connector</span><button id="collapseRail" aria-label="收起侧栏" aria-expanded="true" title="收起侧栏"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM9 4v16M16 9l-3 3 3 3"/></svg></button></header><section class="spaces"><div class="row"><h3>项目</h3><button id="add">＋ 新建项目</button></div>
+<div id="projects" aria-label="项目列表"></div></section>
+<main><section id="threadsPanel"><div class="row"><h3>项目旁聊</h3><button id="scan">＋ 添加旁聊</button></div><p id="feedback" role="status"></p><div id="pinned"></div><div id="picker" role="dialog" aria-labelledby="pickerTitle" hidden>
+<div class="row"><h3 id="pickerTitle">添加旁聊</h3><button id="refreshThreads">刷新</button></div>
+<input id="threadSearch" type="search" aria-label="搜索旁聊" placeholder="搜索旁聊">
+<div id="choices" role="radiogroup" aria-label="所有旁聊"></div>
+<div id="pickerBottom"><p id="pickStatus" role="status"></p>
+<p>添加后自动向该旁聊发送关联编号和项目前缀，请 Muse 保存。</p>
+<div id="pickActions"><button id="cancel">取消</button><button id="confirmAdd" disabled>确认添加</button></div></div>
+</div><div class="emptyChats">尚未关联旁聊</div></section></main>
+<section id="activity">
+<details id="queueBox"><summary><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5zM8 11l3 3 5-5"/></svg>审批队列<small id="queueCount">暂无请求</small></summary><ol id="queueList"></ol></details></section>
+<footer><button id="review" title="查看审批队列" hidden>查看待审批内容</button><div class="modeRow"><label for="mode">审批模式</label><select id="mode" aria-label="审批模式"><option value="all">全部允许</option><option value="smart" selected>智能批准</option><option value="ask">全部提问</option><option value="read">只读</option></select><button hidden id="revokeDiagnosis" style="width:100%">撤销只读诊断授权</button><button hidden id="revokePython" style="width:100%">结束 Python 会话</button></div><div class="connectRow"><div id="state" role="status">工具未启动</div><button id="toggle">连接本机工具</button></div><div id="helpBox"><p id="note" role="status"></p></div><div class="railTools"><button id="library" aria-label="设置"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h4m4 0h10M7 4h4v4H7zM3 17h10m4 0h4m-8-2h4v4h-4z"/></svg>设置</button><div class="actions"><button id="copy" title="复制通用协作偏好，粘贴到 Muse 对话">复制指令</button> <button id="reload">刷新</button> <button id="browser">浏览器打开</button></div></div></footer></aside>
+<div id="projectMenu" role="menu" aria-labelledby="menuProjectName" hidden><small id="menuProjectName"></small>
+<button id="menuDetails" role="menuitem"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h7l2 2h9v13H3zM3 10h18"/></svg>项目详情</button>
+<button id="menuDelete" role="menuitem"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>删除项目…</button></div>
+<div id="hint" role="tooltip"></div><div id="libraryPage" hidden>
+<div class="row settingsHead"><div><p id="libProject"></p><h1 id="pageTitle">设置</h1></div><button id="done">返回对话　×</button></div>
+<nav id="tabs" aria-label="设置页面"><button data-tab="project"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18"/></svg>项目</button><button data-tab="skills"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6"/></svg>Skills</button><button data-tab="mcp"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v6m10-6v6M4 9h16v2a8 8 0 0 1-16 0zM12 19v3"/></svg>MCP</button><button data-tab="network"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16a10 10 0 0 1 16 0M1 11a15 15 0 0 1 22 0M8 19a5 5 0 0 1 8 0M12 22h.1"/></svg>连接</button><button data-tab="logs"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3"/></svg>日志</button><button data-tab="guide"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>协作说明</button><button data-tab="appearance"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M15 4v16M18 6v12"/></svg>外观</button></nav><div id="settingsContent"><p id="libMessage" role="status"></p>
+<div data-page="appearance" hidden><fieldset id="appearance"><legend>主题</legend><p>应用于连接器侧栏、设置和审批面板。Muse 网页使用自己的外观设置。</p><div class="themeOptions"><label><span class="swatch light" aria-hidden="true"></span><span>浅色</span><input type="radio" name="theme" value="light"></label>
+<label><span class="swatch dark" aria-hidden="true"></span><span>深色</span><input type="radio" name="theme" value="dark"></label>
+<label><span class="swatch system" aria-hidden="true"></span><span>跟随系统</span><input type="radio" name="theme" value="system"></label></div></fieldset><p id="appearanceStatus" role="status"></p></div>
+<div data-page="project"><div id="globalProjects"><div class="row"><h2>所有项目</h2><button id="newGlobal">＋ 新建项目</button></div><p>选择项目以管理目录、技能和 MCP 授权。切换只改变查看的项目。同一旁聊可关联多个项目，项目审批分别生效。</p><div id="projectIndex"></div></div><div id="projectEditor">
 <label class="field">项目名称<input id="projectName" maxlength="60" placeholder="例如　研究资料整理"></label>
 <div class="row"><h3>工作文件夹 <span id="folderCount"></span></h3><button id="pickFolders">＋ 添加文件夹</button></div>
 <div id="folderList"></div><p>目录变更自动保存，会停止旧目录的任务。第一个是主目录，Muse 可按编号访问本项目的其他目录。更换主目录会重置 MCP 工具授权。终端、项目 Python 和第三方服务仍使用本机用户权限。</p>
@@ -126,25 +396,31 @@
 <div id="overview"><p id="path"></p><div class="actions"><button id="folder">打开目录</button> <button id="remove" title="仅移除项目记录，不删除文件">删除项目</button></div><div id="deleteBox" hidden><p id="deleteMessage"></p><button id="deleteYes">确认删除项目</button> <button id="deleteNo">取消</button></div>
 <details open><summary>已启用的 Skills 与 MCP</summary><p id="counts"></p><div id="enabledList"></div><button data-tab="skills">管理 Skills</button> <button data-tab="mcp">管理 MCP</button></details>
 <details><summary>交付记录</summary><button id="undo" hidden>撤销上次编辑</button><div id="history"></div></details><details><summary>工具活动记录</summary><p id="empty">暂无请求</p><ul id="events"></ul></details></div></div>
-</div><div data-page="network"><h2>本机连接</h2><label>启动时自动连接当前项目<input type="checkbox" id="autoConnect"></label>
+</div><div data-page="network"><details><summary>请求身份诊断</summary><p>仅统计接下来 30 秒内已认证的目录与工具请求是否带有常见旁聊或会话字段。不会保存字段值，也不会据此放行。</p><button id="probeThreads">开始观察</button><p id="probeResult" role="status"></p></details><h2>本机连接</h2><label>启动时自动连接本机工具<input type="checkbox" id="autoConnect"></label>
 <h2>Tailscale</h2><p id="netStatus"></p><button id="networkStatus">重新检测</button> <button id="useDetected" disabled>使用检测地址</button>
 <label class="field">Muse 访问地址<input id="endpoint" placeholder="https://设备名.网络名.ts.net"></label>
 <p>用于「复制指令」和「复制工具目录地址」。本机服务监听 127.0.0.1:4097。保存偏好不会修改系统转发或公开端口。</p>
 <button id="saveConnection">保存连接设置</button> <button id="copyEndpoint">复制工具目录地址</button></div>
-<div data-page="logs"><h2>所有项目的工具请求</h2><p>汇总各项目最近的 100 条请求摘要。原始日志目录包含所有项目的记录。</p><button id="openLogs">打开日志目录</button><ul id="logList"></ul></div>
+<div data-page="logs"><section id="taskBox" hidden><div class="row"><h2>运行中的任务</h2><small id="taskCount"></small></div><div id="jobs"></div></section><h2>所有项目的工具请求</h2><p>汇总各项目最近的 100 条请求摘要。原始日志目录包含所有项目的记录。</p><button id="openLogs">打开日志目录</button><ul id="logList"></ul></div>
 <div data-page="guide"><details id="guideBox"><summary>Muse 工作说明</summary>
 <p>新对话可用左侧「复制指令」发送简版。本机工具目录也会提供协作规则。只想查看或自定义时，可复制下方全文。</p>
-<button id="copyManual">复制完整说明</button><pre id="guideText" style="white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 'Microsoft YaHei';color:#c6d1de"></pre></details>
+<button id="copyManual">复制完整说明</button><pre id="guideText" style="white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 'Microsoft YaHei';color:var(--sub)"></pre></details>
 </div><div data-page="mcp"><section id="servers"><h2>外部 MCP 服务</h2>
-<p id="mcpCount"></p><p id="mcpHint"></p>
-<details id="editor"><summary>＋ 添加或重新配置服务</summary>
+<div class="serviceHead"><p id="mcpCount"></p></div><p id="mcpHint"></p>
+<div id="folderMcp" hidden>
+<button id="mcpScan">＋ 添加目录</button><button id="mcpRescan" hidden>重新扫描</button>
+<p id="mcpRoots">可多选服务目录或父目录。扫描两层子目录，不启动程序。</p>
+<p id="mcpChanged" hidden>目录有变化或监测不可用，请重新扫描。已保存的服务请用「配置 / 刷新」重新测试。</p><div id="mcpResults" role="status"></div><div id="mcpCandidates"></div>
+<div id="mcpConfirm" hidden><p>请核对所选服务的启动参数。测试会以当前用户身份运行所选程序或连接远端，程序可以访问项目以外的文件。仅选择可信来源。</p>
+<button id="mcpImport" disabled>测试并导入所选服务</button></div></div>
+<details id="editor"><summary>手动配置服务 · JSON</summary>
 <button id="demoConfig">填入本机演示</button><button id="stdioConfig">本地 stdio</button><button id="httpConfig">Streamable HTTP</button>
 <p>配置使用 JSON。同名保存会替换全局配置并清空所有项目对此服务的授权。参数中的 {project} 可单独代表项目路径。env 为本机环境变量名数组，tokenEnv 为 Bearer 所在的变量名。请勿在配置中直接填写密钥。</p>
 <textarea id="config" spellcheck="false" aria-label="MCP 服务配置"></textarea>
 <p>测试会立即启动程序或联系远端。仅使用可信服务。本地程序拥有当前用户权限，项目授权不能限制第三方程序访问其他目录。</p>
-<button id="mcpSave">测试连接并保存</button></details><div id="serverList"></div></section>
+<button id="mcpSave">测试连接并保存</button></details><div id="serviceTools"><input type="search" id="serviceFilter" aria-label="筛选服务和工具" placeholder="搜索服务或工具"><button id="serviceScope" aria-pressed="false">仅已授权</button></div><div id="serverList"></div><p id="noServers" hidden>没有匹配的服务</p></section>
 </div><div data-page="skills">
-<input id="filter" type="search" placeholder="搜索技能名称、用途或来源">
-<div class="row"><h2 id="skillTitle">Skills</h2><button id="addSkillSources">＋ 添加文件夹</button><button id="refreshSkills">重新扫描</button></div><div id="skillSources" style="overflow-wrap:anywhere"></div><p id="skillHint"></p><p>开启后 Muse 可读取说明和参考资料、复制模板，并按项目审批模式运行 Python 或 PowerShell 脚本。脚本拥有本机用户权限。</p><div id="skills"></div>
-</div></div><dialog id="reviewPage" hidden aria-labelledby="draftTitle"><div id="reviewHeader" class="row" tabindex="-1" autofocus><strong id="requestCount">本机审批</strong><small id="reviewLabel"></small><button id="expandReview">展开详情</button></div><div id="previewScroll"><div id="riskSummary" hidden></div><h2 id="draftTitle"></h2><p id="draftPath"></p><p id="scope"></p><pre id="diff" hidden></pre><small id="full" hidden>修改后全文</small><img id="chart" alt="分组汇总图" hidden style="max-width:100%"><pre id="bodyPreview"></pre></div><div id="grantWarning" hidden></div><div id="decision"><button id="accept">批准本次新建</button><button id="reject">拒绝</button><button id="rememberTerminal" hidden>记住终端授权</button><button id="stopTerminal" hidden>停止终端</button><button id="later">稍后处理</button></div></dialog></html>
+<input id="filter" type="search" aria-label="搜索技能" placeholder="搜索技能名称、用途或来源">
+<div class="row"><h2 id="skillTitle">Skills</h2><button id="addSkillSources">＋ 添加文件夹</button><button id="refreshSkills">重新扫描</button></div><details id="sourcesGroup"><summary>管理技能来源</summary><div id="skillSources" style="overflow-wrap:anywhere"></div></details><p id="skillHint"></p><p>开启后 Muse 可读取说明和参考资料、复制模板，并按项目审批模式运行 Python 或 PowerShell 脚本。脚本拥有本机用户权限。</p><div id="skills"></div>
+</div></div></div><dialog id="reviewPage" hidden aria-labelledby="draftTitle"><div id="reviewHeader" class="row" tabindex="-1" autofocus><strong id="requestCount">本机审批</strong><small id="reviewLabel"></small><button id="expandReview">展开详情</button></div><div id="previewScroll"><div id="riskSummary" hidden></div><h2 id="draftTitle"></h2><p id="draftPath"></p><p id="scope"></p><pre id="diff" hidden></pre><small id="full" hidden>修改后全文</small><img id="chart" alt="分组汇总图" hidden style="max-width:100%"><pre id="bodyPreview"></pre></div><div id="grantWarning" hidden></div><div id="decision"><button id="accept">批准本次新建</button><button id="reject">拒绝</button><button id="rememberTerminal" hidden>记住终端授权</button><button id="stopTerminal" hidden>停止终端</button><button id="later">稍后处理</button></div></dialog></html>
 

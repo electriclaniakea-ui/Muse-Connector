@@ -15,12 +15,13 @@ const modes={
   start:['后台控件 · 请用户在本机选择一个窗口，所选标题返回云端'],scan:['读取已选窗口控件名称和 ID 到云端'],
   click:['触发已选窗口按钮',{id}],set:['替换已选窗口非密码输入框内容',{id,text}]},
  light:{start:['轻量桌面 · 打开独立便签预览，不启动系统桌面'],read:['读取便签至云端'],set:['替换便签内容',{text:singleLine}]},
- rdp:{start:['本机 RDP · reuse 仅恢复已断开登录，compact 实验新建可能触发自启，需用户登录并开启共享',{mode:z.enum(['reuse','compact'])}],
+ rdp:{start:['本机 RDP · reuse 仅恢复已断开登录，compact 新建精简桌面并打开共享程序，需用户登录并确认共享。关闭将注销，独立登录任务仍可能运行',{mode:z.enum(['reuse','compact'])}],
  status:['查询子会话和共享状态'],screenshot:['将已授权子会话全屏 JPEG 返回云端，含敏感画面风险。返回 frame 和原始像素尺寸'],
  click:['单击最近截图原始像素坐标，消耗 frame',{frame:id,x:xy,y:xy}],
  type:['替换最近截图中聚焦的非密码编辑框全文，消耗 frame',{frame:id,text:singleLine}]}
 }
 for(const group of Object.values(modes)) group.stop=['结束此模式的连接，不注销 Windows']
+modes.rdp.stop=['新建的精简桌面请求注销，请先保存并通过 status 核实 logged_off。复用会话仅断开']
 function definitions(mode){
  return Object.entries(modes[mode]).map(([name,[description,shape={}]])=>({name,description,schema:z.object(shape).strict()}))
 }
@@ -62,7 +63,7 @@ for(const {name,description,schema} of definitions(mode)){
   }catch{return {isError:true,content:[{type:'text',text:'服务不可用，请检查工作桌面编译和连接状态'}]}}
  })
 }
-process.on('exit',()=>{if(child&&!child.killed)child.kill()})
+process.on('exit',()=>{if(mode!=='rdp'&&child&&!child.killed)child.kill()})
 process.stdin.on('end',()=>{child?.stdin.end();process.exit()})
 await server.connect(new StdioServerTransport())
 

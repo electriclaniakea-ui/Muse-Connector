@@ -18,9 +18,18 @@ const crypto = require('node:crypto');
 
 const ROOT = __dirname;
 const customSkills={items:[]};
+let threadProbeUntil=0;
 const mcpConfig=process.send&&process.argv.includes('--desktop-mcp')
-  ?new Promise(resolve=>process.once('message',m=>{customSkills.items=m?.customSkills||[];resolve(m?.servers||[])})):Promise.resolve([]);
-let skills = process.argv.includes('--skills') ? import('../runtime/bridge.mjs').then(async m=>m.connect(process.argv.includes('--inbox'),process.send?delivery=>process.send({delivery}):null,await mcpConfig,undefined,customSkills)).catch(()=>null) : null;
+  ?new Promise(resolve=>process.once('message',m=>{customSkills.items=m?.customSkills||[];resolve(m)})):Promise.resolve({});
+let skills = process.argv.includes('--skills') ? import('../runtime/bridge.mjs').then(async m=>{
+  const config=await mcpConfig;
+  const notify=process.send?delivery=>process.connected&&process.send({delivery}):null;
+  if(config?.project){
+    const {residents}=await import('../runtime/residents.mjs');
+    return residents(config.project,notify,process.env.MUSE_BACKUP);
+  }
+  return m.connect(process.argv.includes('--inbox'),notify,config?.servers||[],undefined,customSkills);
+}).catch(()=>null) : null;
 const direct = process.argv.includes('--direct');
 const sample = path.join(process.env.LOCALAPPDATA, 'MuseConnector', 'direct-test.txt');
 if (direct && !fs.existsSync(sample)) {
@@ -128,7 +137,7 @@ const server = http.createServer((req, res) => {
     logged = true;
     logLine({
       t: new Date().toISOString(),
-      method,
+      method,projectKey:req.projectKey,
       path: pathname.startsWith('/v1/transfer/')?'/v1/transfer':pathname,
       status: code,
       ms: Date.now() - started,
@@ -153,6 +162,14 @@ const server = http.createServer((req, res) => {
 
   if (skills) {
     res.setHeader('Cache-Control','no-store');
+    // Observe field categories only. Never infer identity from a caller-supplied header.
+    if(process.connected&&Date.now()<threadProbeUntil&&
+       ((method==='GET'&&req.url==='/v1/catalog')||(method==='POST'&&req.url==='/v1/call'))){
+      const keys=Object.keys(req.headers);
+      process.send({threadProbe:{call:method==='POST',
+        thread:keys.some(k=>/thread|conversation|side-?chat/i.test(k)),
+        session:keys.some(k=>/session/i.test(k))}});
+    }
     if(req.url.startsWith('/v1/transfer/')){
       const reject=code=>{
         if(!res.headersSent&&!res.destroyed)sendJson(res,code,{error:'transfer_failed'});
@@ -263,7 +280,7 @@ server.headersTimeout = 15_000;
 server.keepAliveTimeout = 65_000;
 
 server.listen(LISTEN.port, LISTEN.host, () => {
-  if (process.connected && skills) skills.then(b=>process.send({ready:!!b}));
+  if (process.connected && skills) skills.then(b=>process.send({ready:!!b,keys:b?.keys?.(),failures:b?.failures}));
   console.log('==============================================');
   console.log(' Muse Connector 门卫已启动');
   console.log(`   监听      http://${LISTEN.host}:${LISTEN.port}`);
@@ -275,6 +292,15 @@ server.listen(LISTEN.port, LISTEN.host, () => {
 });
 let resumeBridge;
 if(process.send&&skills)process.on('message',async msg=>{
+  if(msg?.probeThreads===true){threadProbeUntil=Date.now()+30000;return}
+  if(['add','remove','refresh','bindings'].includes(msg?.update)){
+    try{
+      const group=await skills;
+      await group[msg.update](msg.project??msg.key);
+      process.send({updated:msg.update,seq:msg.seq});
+    }catch{process.send({updated:msg.update,seq:msg.seq,failed:true})}
+    return;
+  }
   if(msg?.update){
     try{
       if(msg.update==='pause'){

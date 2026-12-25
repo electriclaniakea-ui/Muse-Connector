@@ -9,9 +9,9 @@ import library from './library.cjs';
 import {fileURLToPath} from 'node:url';
 export async function connect(inbox=false,notify=null,servers=[],context={mode:process.env.MUSE_MODE,backup:process.env.MUSE_BACKUP},custom={items:[]}){
   const {mode}=context;
-  if(mode&&!context.root&&process.env.MUSE_FOLDERS){
-    const folders=JSON.parse(process.env.MUSE_FOLDERS);
-    if(folders[0]!==process.env.MUSE_PROJECT)throw Error('Invalid primary directory');
+  if(mode&&!context.root&&(context.folders||process.env.MUSE_FOLDERS)){
+    const folders=context.folders||JSON.parse(process.env.MUSE_FOLDERS);
+    if(!context.folders&&folders[0]!==process.env.MUSE_PROJECT)throw Error('Invalid primary directory');
     if(folders.length>1){
       const {workspace}=await import('./workspace.mjs');
       return workspace(folders,(root,i,report)=>connect(inbox,report,i?[]:servers,{...context,root},custom),notify);
@@ -22,8 +22,8 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
     return [url,{meta:{name,description,url},body,root}];
   }));
   let skills=scan();
-  const project=context.root||process.env.MUSE_PROJECT;
-  const enabled=new Set(project ? JSON.parse(process.env.MUSE_ENABLED || '[]') :
+  const project=context.root||context.folders?.[0]||process.env.MUSE_PROJECT;
+  const enabled=new Set(project ? context.enabled??JSON.parse(process.env.MUSE_ENABLED || '[]') :
     (inbox?['sales-check','workspace-review','order_stats','inbox_list','inbox_read']:['sales-check','order_stats']));
   if(mode){
     if(!project||!notify)throw Error('Desktop only');
@@ -44,6 +44,11 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
   const visible=mode?compact(allowed,mode):allowed;
   const files=mode&&mode!=='read'?transfers(project,mode,ext.docs):null;
   if(files)visible.push(...transferTools);
+  let lastNotice=-Infinity;
+  if(mode&&process.platform==='win32')visible.push({
+    name:'notify_complete',description:'仅在整轮会话任务成功结束、所有审批和执行结果已确认后调用一次，发送 Windows 完成提醒。不要用于子步骤。',
+    inputSchema:{type:'object',properties:{},additionalProperties:false}
+  });
   const checks=new Map();
   let closed=false;
   const wrap=(tool,data)=>[200,{tool,content:[{type:'text',text:JSON.stringify(data)}]}];
@@ -73,6 +78,15 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
     try{input=JSON.parse(raw)}catch{return [400,{}]}
     if(!gate)return dispatch(input?.name,input?.arguments);
     if(closed)return [403,{error:'disconnected'}];
+    if(process.platform==='win32'&&input?.name==='notify_complete'){
+      const args=input.arguments;
+      if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)return [400,{error:'no arguments expected'}];
+      if(ext.docs.tasks().length)return [409,{error:'unfinished tasks'}];
+      if(performance.now()-lastNotice<15000)return [429,{error:'notification cooldown'}];
+      lastNotice=performance.now();
+      notify({state:'completeNotice'});
+      return wrap(input.name,{queued:true});
+    }
     if(files&&transferTools.some(tool=>tool.name===input?.name)){
       try{return wrap(input.name,files.prepare(input.name,input.arguments))}
       catch{return [409,{error:'传输申请失败，请核对参数、清单及审批队列'}]}

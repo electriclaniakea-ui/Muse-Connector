@@ -12,6 +12,10 @@ static class Rpc {
   Application.EnableVisualStyles();
   Application.SetCompatibleTextRenderingDefault(false);
 #if RPC_RDP
+  Guid ticket;
+  if(argv.Length==2&&argv[0]=="--workbench"&&Guid.TryParseExact(argv[1],"N",out ticket)){
+   Application.Run(new Workbench(ticket.ToString("N")));return 0;
+  }
   if(argv.Length==1&&argv[0]=="--workbench"){Application.Run(new Workbench());return 0;}
   if(argv.Length==0||argv[0]=="--share"){Application.Run(new ShareWindow());return 0;}
   const string mode="rdp";
@@ -46,7 +50,13 @@ static class Rpc {
       }));
      }
     }
-   }catch{}finally{Environment.Exit(0);}
+   }catch{}finally{
+#if RPC_RDP
+    try{ui.BeginInvoke(new Action(RdpRpc.HostEnded));}catch{}
+#else
+    Environment.Exit(0);
+#endif
+   }
   });
   thread.IsBackground=true;thread.Start();
   Application.Run();return 0;

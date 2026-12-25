@@ -18,6 +18,72 @@ static class RdpRpc {
  static ChildView view;
  static NamedPipeClientStream pipe;
  static int session;
+ static string ticket;
+ static int owned=-1;
+ static bool ending,orphan;
+ static Timer monitor;
+ static string last="disconnected";
+ internal static string Signal(string key,int id){return @"Global\MuseEnd-"+key+"-"+id;}
+ internal static bool CanEnd(string key,int child,int parent,bool live){
+  Guid value;
+  return Guid.TryParseExact(key,"N",out value)&&child>0&&child!=parent&&live;
+ }
+ internal static string EndState(int? state,bool pending,bool expired){
+  if(state==-1)return "logged_off";
+  if(pending)return expired?"logoff_unconfirmed":"logging_off";
+  return null;
+ }
+ static bool SignalChild(int id,bool send){
+  if(!CanEnd(ticket,id,Process.GetCurrentProcess().SessionId,view!=null))return false;
+  try{
+   using(var signal=System.Threading.EventWaitHandle.OpenExisting(Signal(ticket,id),System.Security.AccessControl.EventWaitHandleRights.Modify)){
+    return !send||signal.Set();
+   }
+  }catch{return false;}
+ }
+ public static void HostEnded(){
+  orphan=true;
+  // Closing a tool transport is not consent to end active work.
+  if(window==null)Application.ExitThread();
+  else window.Text="Muse · MCP 已断开，请保存后关闭此窗口";
+ }
+ static void Watch(Label info){
+  DateTime until=DateTime.MinValue;
+  monitor=new Timer{Interval=500};
+  monitor.Tick+=(s,e)=>{
+   if(owned<0&&view!=null&&view.LoggedIn){
+    int id=ChildView.ActiveChild();
+    if(SignalChild(id,false)){owned=id;info.Text="精简工作台已启动。请确认共享。关闭此窗口将注销子桌面，请先保存。";}
+   }
+   if(owned<=0)return;
+   var outcome=EndState(ChildView.SessionState((uint)owned),ending,DateTime.UtcNow>until);
+   if(outcome=="logged_off"){
+    last="logged_off";ticket=null;window.Close();return;
+   }
+   if(outcome=="logoff_unconfirmed"){
+    ending=false;last="logoff_unconfirmed";info.Text="注销尚未完成，请检查未保存的窗口，再次关闭可重试。";
+   }
+  };
+  monitor.Start();
+  window.FormClosing+=(s,e)=>{
+   if(e.CloseReason!=CloseReason.UserClosing||ticket==null)return;
+   if(ending){e.Cancel=true;return;}
+   int id=owned>0?owned:ChildView.ActiveChild();
+   if(SignalChild(id,true)){
+    e.Cancel=true;owned=id;ending=true;last="logging_off";until=DateTime.UtcNow.AddSeconds(20);
+    info.Text="正在注销子桌面，请处理保存提示。";return;
+   }
+   if(owned>0||(view!=null&&view.LoggedIn)){
+    e.Cancel=true;last="logoff_unconfirmed";
+    info.Text="未验证精简工作台，无法注销。请在子桌面内注销，或点击此提示仅断开。";
+   }
+  };
+  info.Click+=(s,e)=>{
+   if(last=="logoff_unconfirmed"&&MessageBox.Show(window,"仅断开会保留子会话，仍要断开吗？","Muse",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes){
+    ticket=null;last="disconnected";window.Close();
+   }
+  };
+ }
  [DllImport("kernel32.dll")] static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle,out int id);
  [DllImport("kernel32.dll")] static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle,out int id);
  internal static int Peer(PipeStream stream,bool host){
@@ -29,6 +95,8 @@ static class RdpRpc {
   }
  }
  static void Reset(){
+  if(monitor!=null)monitor.Dispose();monitor=null;
+  ticket=null;owned=-1;ending=false;
   if(pipe!=null)pipe.Dispose();pipe=null;
   if(view!=null)view.Release();view=null;window=null;session=-1;
  }
@@ -39,22 +107,27 @@ static class RdpRpc {
   if(fresh&&target.HasValue)throw new Exception("已有子会话，请改用 reuse");
   if(!fresh&&(!target.HasValue||!ChildView.HasLogin(target.Value)))throw new Exception("没有可复用的登录。可另行申请 compact，不会自动新建。");
   if(!fresh&&MessageBox.Show("确认恢复你自己的已断开子会话 "+target+"？","Muse · 恢复连接",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)throw new Exception("已取消");
-  window=new Form{Text="Muse   /   RDP 子会话     ·     关闭即断开",ClientSize=new Size(1040,700),MinimumSize=new Size(720,480),BackColor=Color.FromArgb(24,32,45),StartPosition=FormStartPosition.CenterScreen};
+  ticket=fresh?Guid.NewGuid().ToString("N"):null;
+  last="disconnected";
+  window=new Form{Text=fresh?"Muse · 精简子桌面 · 关闭将注销，请先保存":"Muse · 复用子桌面 · 关闭仅断开",ClientSize=new Size(1040,700),MinimumSize=new Size(720,480),BackColor=Color.FromArgb(24,32,45),StartPosition=FormStartPosition.CenterScreen};
   var stage=new Panel{Dock=DockStyle.Fill};
   var info=new Label{Dock=DockStyle.Top,Height=56,ForeColor=Color.White,Font=new Font("Microsoft YaHei UI",10),TextAlign=ContentAlignment.MiddleCenter,
-   Text="请在本机登录。在子会话工作台开启共享，或在子会话中双击 "+Application.ExecutablePath};
+   Text=fresh?"登录后将打开共享程序，请在子桌面确认开启共享。":"复用会话，请在子桌面中打开 "+Application.ExecutablePath};
   window.Controls.Add(stage);window.Controls.Add(info);
-  window.FormClosing+=(s,e)=>Reset();
+  if(fresh)Watch(info);
+  window.FormClosed+=(s,e)=>{Reset();if(orphan)Application.ExitThread();};
   try{
    window.Show();view=new ChildView();stage.Controls.Add(view);view.CreateControl();view.FitToParent();
    stage.Resize+=(s,e)=>{if(view!=null)view.FitToParent();};
-   view.Prepare(true);if(fresh)view.SetWorkbench();view.StartLocal(target,fresh);view.Input(true);
+   view.Prepare(true);if(fresh)view.SetWorkbench(ticket);view.StartLocal(target,fresh);view.Input(true);
    return new{state="connecting",next="用户在子会话内手动开启共享后查询 status"};
-  }catch{if(window!=null)window.Close();throw new Exception("RDP 初始化失败，未改用主桌面");}
+  }catch{ticket=null;if(window!=null)window.Close();throw new Exception("RDP 初始化失败，未改用主桌面");}
  }
  public static object Call(string action,Dictionary<string,object> args){
   if(action=="start")return Start((string)args["mode"]=="compact");
-  if(action=="stop"){if(window!=null)window.Close();return new{state="stopped"};}
+  if(action=="stop"){if(window!=null&&!ending)window.Close();return new{state=last};}
+  if(action=="status"&&(view==null||ending||last=="logoff_unconfirmed"))return new{state=last};
+  if(ending)throw new Exception("子桌面正在注销");
   if(view==null||view.Disconnected.HasValue||view.State!=1||!view.LoggedIn){
    if(action=="status")return new{state=view==null||view.Disconnected.HasValue?"disconnected":"awaiting_login"};
    throw new Exception("未完成登录或已断开");
