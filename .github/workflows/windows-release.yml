@@ -16,6 +16,7 @@ jobs:
         with:
           node-version: 26.13.1
       - run: npm ci --prefix runtime
+      - run: node runtime/node_modules/electron/install.js
       - run: npm ci --prefix runtime/cherry-policy
       - run: python -m pip install uv==0.13.7
       - shell: pwsh
