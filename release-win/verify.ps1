@@ -1,12 +1,13 @@
-﻿$ErrorActionPreference='Stop'
+$ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
-if(Test-Path -LiteralPath .\verify-210){throw '验证目录已存在，请使用空的验证目录。'}
+$v=(Get-Content -Raw release.json | ConvertFrom-Json).version
+if(Test-Path -LiteralPath .\verify-$v){throw '验证目录已存在，请使用空的验证目录。'}
 if(Get-NetTCPConnection -LocalPort 19510 -State Listen -ErrorAction SilentlyContinue){throw "Test port in use"}
-$installer=Get-Item .\Muse-Connector-Setup-2.1.0-x64.exe
+$installer=Get-Item .\Muse-Connector-Setup-$v-x64.exe
 $proc=Start-Process -FilePath $installer.FullName -ArgumentList '/S','/VERIFY' -WindowStyle Hidden -Wait -PassThru
 if($proc.ExitCode -ne 0){throw "Installer failed $($proc.ExitCode)"}
-$root=Join-Path $PWD 'verify-210\bin'
-$env:MUSE_SMOKE_PROFILE=Join-Path $PWD 'verify-210\profile'
+$root=Join-Path $PWD "verify-$v\bin"
+$env:MUSE_SMOKE_PROFILE=Join-Path $PWD "verify-$v\profile"
 $env:MUSE_SMOKE_PORT='19510'
 $env:LOCALAPPDATA=$env:MUSE_SMOKE_PROFILE
 $env:APPDATA=$env:MUSE_SMOKE_PROFILE

@@ -1,4 +1,4 @@
-const {app,BrowserWindow,WebContentsView,ipcMain,shell,session,clipboard}=require('electron');
+const {app,nativeTheme,BrowserWindow,WebContentsView,ipcMain,shell,session,clipboard}=require('electron');
 const path=require('node:path');
 const {fork}=require('node:child_process');
 const fs=require('node:fs');
@@ -154,7 +154,7 @@ function toggle(){
   });
 }
 app.whenReady().then(async()=>{
-  win=new BrowserWindow({width:1340,height:860,minWidth:960,minHeight:600,paintWhenInitiallyHidden:true,show:!test&&!checking,autoHideMenuBar:true,
+  win=new BrowserWindow({icon:path.join(__dirname,'muse.ico'),width:1340,height:860,minWidth:960,minHeight:600,paintWhenInitiallyHidden:true,show:!test&&!checking,autoHideMenuBar:true,
     webPreferences:{sandbox:true,contextIsolation:true,preload:path.join(__dirname,'panel.cjs')}});
   const local=win.webContents;
   local.on('will-navigate',e=>e.preventDefault());
@@ -311,8 +311,20 @@ app.whenReady().then(async()=>{
   }
   const deferred=[];
   function complete(){busy=false;deferred.shift()?.()}
+  const update=app.isPackaged&&!test&&!checking&&fs.existsSync(path.join(__dirname,'../updater.cjs'))
+    ?require('../updater.cjs').create(app,win,send):null;
+  if(update)setTimeout(()=>{if(!win.isDestroyed())void update('auto')},12000).unref();
   ipcMain.on('action',function handle(e,action,value){
     if(e.sender!==local||e.senderFrame!==local.mainFrame)return;
+    if(action==='appearance'){
+      if(['light','dark','system'].includes(value))nativeTheme.themeSource=value;
+      return;
+    }
+    if(action==='release'){
+      if(!update)return send('release',{current:'开发版',message:'自动更新仅适用于 Windows 安装版。',disabled:true});
+      if(['show','check','install','notes'].includes(value))void update(value);
+      return;
+    }
     if(action==='devices'){
       if(!devices)return send('deviceMessage','设备同步未加载');
       if(value.op==='manual'){
@@ -432,8 +444,9 @@ app.whenReady().then(async()=>{
       const item=p?.threadLinks?.find(t=>t.id===value?.id&&p.key===value.key);
       if(item&&receipts){
         const state=item.receipt?.state;
-        if(state==='saved'||state==='queued')return;
-        receipts.enqueue(p.key,item,state==='unknown'||state==='sent');
+        const upgrade=state==='saved'&&(item.receipt.version||0)<3&&value.upgrade===true;
+        if((state==='saved'&&!upgrade)||state==='queued')return;
+        receipts.enqueue(p.key,item,state==='unknown'||state==='sent',upgrade);
       }
       return;
     }
@@ -469,6 +482,10 @@ app.whenReady().then(async()=>{
   projects.sync();
   refreshDevices();devices?.start();
   if(issues.length)send('notice','本地 MCP 未能注册，请检查服务配置或同名冲突：'+issues.join('、'));
+  if(!test&&!checking){
+    try{await require('./muse-theme.cjs').followSystem(remote.cookies)}
+    catch{send('notice','网页主题未同步，可在 Muse 通用设置中选择跟随系统。')}
+  }
   const load=web.loadURL(test?'about:blank':'https://muse.ai/').catch(e=>console.log(e.message));
   if(receipts)load.then(()=>receipts.recover(projects.routes()));
   if(checking)return require('./check-threads.cjs')({web,local,win,load});

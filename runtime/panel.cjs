@@ -43,6 +43,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     const stored=window.localStorage.getItem(themeKey);
     if(['light','dark','system'].includes(stored))appearance=stored;
   }catch{}
+  ipcRenderer.send('action','appearance',appearance);
   function paintTheme(){
     const palette=appearance==='system'?(systemDark?.matches?'dark':'light'):appearance;
     document.documentElement.dataset.palette=palette;
@@ -52,6 +53,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('appearance').onchange=e=>{
     if(!e.target.checked||!['light','dark','system'].includes(e.target.value))return;
     appearance=e.target.value;
+    ipcRenderer.send('action','appearance',appearance);
     paintTheme();
     try{window.localStorage.setItem(themeKey,appearance)}
     catch{$('appearanceStatus').textContent='外观已切换，但无法保存到本机。'}
@@ -85,7 +87,9 @@ window.addEventListener('DOMContentLoaded',()=>{
         const failure={locating:'未找到唯一旁聊，请检查登录和标题',opening:'旁聊打开失败',editor:'输入框未就绪',send:'没有找到发送键'};
         note.textContent=(state==='queued'?progress[detail]:state==='unavailable'?failure[detail]:null)||labels[state]||'暂无单条保存回执';
         status.append(note);
-        if(!['saved','queued'].includes(state)){
+        if(state==='saved'&&(item.receipt.version||0)<3){
+          status.append(button('登记设备路由','syncRoute',{...target,upgrade:true}));
+        }else if(!['saved','queued'].includes(state)){
           status.append(button(['sent','unknown'].includes(state)?'查回执':state?'重试发送':'发送编号','syncRoute',target));
         }
         $('pinned').append(row,status);
@@ -340,12 +344,13 @@ window.addEventListener('DOMContentLoaded',()=>{
     renderAccess();
     for(const el of document.querySelectorAll('[data-page]'))el.hidden=el.dataset.page!==id;
     for(const el of document.querySelectorAll('[data-tab]'))el.classList.toggle('chosen',el.dataset.tab===id);
-    $('pageTitle').textContent=create?'新建项目':({project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明',appearance:'外观',devices:'设备与同步'})[id];
+    $('pageTitle').textContent=create?'新建项目':({project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明',appearance:'外观',devices:'设备与同步',about:'关于'})[id];
     $('libMessage').textContent='';
     $('settingsContent').scrollTop=0;
     if(create&&join){$('pageTitle').textContent='项目详情 · '+join.name;$('saveProject').textContent='添加本机目录'}
     else if(create){$('saveProject').textContent='创建项目';$('projectName').focus()}
     if(globalSettings&&id==='project')$('pageTitle').textContent='项目管理';
+    if(id==='about')action('release','show');
     if(id==='devices'){action('networkStatus');deviceForm();drawShared();if(!device)$('deviceMessage').textContent='设备配置不可用，请检查本机数据目录。'}
     if(id==='network'){
       $('endpoint').value=model.endpoint||'';
@@ -664,7 +669,19 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('filter').oninput=filter;
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('manualDevice').open)return;if(!$('projectMenu').hidden){closeMenu(true);return}if($('reviewPage').open)$('later').click();else if(!$('libraryPage').hidden)action('done')}});
 
+  $('checkRelease').onclick=()=>action('release','check');
+  $('installRelease').onclick=()=>action('release','install');
+  $('releaseNotes').onclick=()=>action('release','notes');
   ipcRenderer.on('update',(_, {kind,data})=>{
+    if(kind==='release'){
+      $('releaseVersion').textContent='当前版本 '+data.current;
+      $('releaseMessage').textContent=data.message;
+      $('installRelease').hidden=!data.available;
+      $('checkRelease').disabled=!!(data.busy||data.disabled);
+      $('releaseNotes').hidden=!!data.disabled;
+      document.querySelector('[data-tab="about"]').classList.toggle('hasUpdate',!!data.available);
+      return;
+    }
     if(kind==='railWidth'){
       closeMenu();hideHint();
       const compact=data===56,control=$('collapseRail');

@@ -9,7 +9,7 @@ module.exports=async function(){
   const s=await check()
   if(s.port==='可用'&&s.token==='已保存'&&s.network==='在线'&&s.serve.startsWith('已配置'))return true
  }
- const win=new BrowserWindow({width:680,height:720,minWidth:590,minHeight:600,autoHideMenuBar:true,webPreferences:{preload:p.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
+ const win=new BrowserWindow({icon:p.join(__dirname,'runtime/muse.ico'),width:680,height:720,minWidth:590,minHeight:600,autoHideMenuBar:true,webPreferences:{preload:p.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
  win.webContents.on('will-navigate',e=>e.preventDefault())
  let secret,busy=false,started=false

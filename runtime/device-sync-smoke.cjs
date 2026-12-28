@@ -98,7 +98,13 @@ test('desktop gateway enforces opt-in, bearer, device target and encrypted peer 
   const base='http://127.0.0.1:'+port+'/v1/',headers={authorization:'Bearer '+token};
   assert.equal((await fetch(base+'workspace')).status,401);
   assert.deepEqual(await (await fetch(base+'workspace',{headers})).json(),{id,projects});
-  assert.equal((await (await fetch(base+'catalog',{headers})).json()).device.id,id);
+  const catalog=await (await fetch(base+'catalog',{headers})).json();
+  assert.equal(catalog.device.id,id);
+  assert.match(catalog.instructions,/切换仅影响新请求/);
+  const result=await fetch(base+'call',{method:'POST',headers:{...headers,'X-Muse-Device':id},
+    body:JSON.stringify({name:'task_status',arguments:{}})});
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).execution.deviceId,id);
   for(const target of ['','wrong']){
     assert.equal((await fetch(base+'call',{method:'POST',headers:{...headers,'X-Muse-Device':target},body:'{}'})).status,409);
   }

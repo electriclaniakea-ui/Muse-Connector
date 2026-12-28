@@ -20,3 +20,9 @@
 
 /stage-210/
 /verify-210/
+/stage-*/
+/verify-*/
+/patch-*/
+/latest.json
+/SHA256SUMS
+/release.nsh

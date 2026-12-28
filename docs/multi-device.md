@@ -16,3 +16,14 @@
 ## 验证
 
 运行 node --test runtime/device-sync-smoke.cjs 验证模拟同步和网关。隐藏窗口测试 runtime/device-ui-smoke.cjs 需要支持 Electron 的 Windows 环境。真实双机连通性需另行核验。
+
+## 旁聊执行设备
+
+新版客户端登记时以实际打开并核对过的 Muse 旁聊 URL 中的 UUID 为 thread_id。云端 local_muse_connector 的 bin/multi_device.py 提供以下入口。云端技能由 Muse 独立维护，不随 Windows 安装包部署。
+
+- register-thread 按 thread_id、connector_id、项目 prefix 登记。没有指定设备时只接受唯一匹配的已绑定设备。旧标题记录不能代替 UUID，需要重新登记。
+- switch-thread 在核对目标设备的实时 catalog 和项目授权后切换当前旁聊。失败保留原选择。只切换新请求，不迁移进程或文件。
+- thread-call 提交前保存路由快照。thread-task-status、thread-task-result、thread-task-cancel 使用原 thread_id 和 receipt-id 回原设备。提交结果不明时不要自动重发。
+- 设备离线、原服务退出或授权失效时不能保证取回结果。设备同步不自动授予云端访问权限。
+
+本地验证用 node --test runtime/route-id-smoke.cjs runtime/device-sync-smoke.cjs。云端离线验证用 python3 bin/multi_device.py self-test。双机验收仍需双方实时 catalog 可用，且目标项目已授权。

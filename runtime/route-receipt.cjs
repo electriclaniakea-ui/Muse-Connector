@@ -51,7 +51,7 @@ async function page(action,id,nonce,message){
 
 function create({open,find,persist,notify,resolveTitle}){
   let tail=Promise.resolve(),closed=false,current;
-  function enqueue(key,link,checkOnly=false){
+  function enqueue(key,link,checkOnly=false,upgrade=false){
     const {connectorId,id,title}=link;
     if(!/^c[a-f0-9]{16}$/.test(connectorId)||!/^p[a-f0-9]{12}$/.test(key))return;
     const nonce=checkOnly?link.receipt?.nonce:randomBytes(12).toString('hex');
@@ -64,8 +64,11 @@ function create({open,find,persist,notify,resolveTitle}){
       persist();notify();
     }
     if(!checkOnly){
-      if(link.receipt&&['queued','unknown','sent','saved'].includes(link.receipt.state))return;
-      link.receipt={state:'queued',nonce,version:2};
+      const old=link.receipt;
+      if(old&&['queued','unknown','sent','saved'].includes(old.state)&&
+        !(upgrade&&old.state==='saved'&&(old.version||0)<3))return;
+      link.receipt={state:'queued',nonce,version:3};
+      if(id.startsWith('local:')&&old?.target)link.receipt.target=old.target;
       mark('queued');
     }
     async function run(){
@@ -102,7 +105,7 @@ function create({open,find,persist,notify,resolveTitle}){
           }
           if(!valid())return;
           if(ready!=='ready')return mark(ready==='busy'?'busy':'unavailable',stage);
-          const msg='Muse Connector 关联登记。请把本旁聊标题、connector_id='+connectorId+'、项目 prefix='+key+'__ 追加或合并到 local_muse_connector 的 references/connector-routes.md，保留其他关联。只更新路由资料，不执行本机请求。后续用实时 catalog 核对。请重新读取文件核对这条记录，成功仅回复 MC_SAVED_ 拼接下列回执码，失败回复 MC_FAILED_ 拼接回执码。回执码 '+nonce;
+          const msg='Muse Connector 关联登记。请用 local_muse_connector 的 bin/multi_device.py register-thread 登记本旁聊，参数为 thread_id='+uuid+'、connector_id='+connectorId+'、项目 prefix='+key+'__。仅允许只读核对已绑定设备的实时 catalog 和更新旁聊路由，保留其他关联和旧任务回执，不执行电脑任务。无唯一匹配时不得猜测设备或覆盖原值。请确认登记结果，成功仅回复 MC_SAVED_ 拼接下列回执码，失败回复 MC_FAILED_ 拼接回执码。回执码 '+nonce;
           // Persist uncertainty before clicking. Restarting must never replay a send.
           mark('unknown');
           const result=await invoke('submit',msg);

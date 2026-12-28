@@ -243,7 +243,12 @@ const server = http.createServer((req, res) => {
         let {audit,...response}=data;
         if(deviceState&&req.url==='/v1/catalog'&&code===200){
           response.device={id:deviceState.id,name:deviceState.name,requireTarget:!!deviceState.workspace};
+          if(deviceState.workspace)response.instructions=(response.instructions||'')+
+            ' 按当前旁聊单独选择执行设备，跨设备操作先核对目标 catalog 和项目授权。切换仅影响新请求；查询、取消、取回旧结果须使用提交时的设备、项目、connector_id 和任务 ID。';
         }
+          if(target&&req.url==='/v1/call'&&code===200){
+            response.execution={deviceId:target,projectKey:req.projectKey};
+          }
         if(data.tool&&!audit&&data.tool!=='task_status'){
           try{
             const task=JSON.parse(data.content[0].text);

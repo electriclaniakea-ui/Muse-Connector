@@ -1,13 +1,16 @@
-name: Windows release 2.1.0
+name: Windows release
 on:
   push:
     branches: [main]
-    paths: [release-win/v2.1.0.md]
+    paths: [release-win/release.json]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,21 +29,29 @@ jobs:
           Invoke-WebRequest https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z -OutFile release-win/tools/nsis.7z
           if ((Get-FileHash release-win/tools/nsis.7z).Hash -ne '9877DF902530F96357D13A7A31AE2B9DF67F48B11FFC9A1700A7C961574EC5FA') { throw 'NSIS checksum mismatch' }
           7z x release-win/tools/nsis.7z -orelease-win/tools/nsis
+      - id: version
+        shell: pwsh
+        run: |
+          $cfg = Get-Content -Raw release-win/release.json | ConvertFrom-Json
+          if ($cfg.version -notmatch '^\d+\.\d+\.\d+$' -or $cfg.previous -notmatch '^\d+\.\d+\.\d+$' -or [version]$cfg.version -le [version]$cfg.previous) { throw 'Invalid version' }
+          if (!(Test-Path "release-win/v$($cfg.version).md")) { throw 'Missing release notes' }
+          "version=$($cfg.version)" >> $env:GITHUB_OUTPUT
+      - run: node --test release-win/update-test.cjs release-win/theme-test.cjs
       - run: node release-win/build.cjs
       - run: ./release-win/tools/nsis/makensis.exe /INPUTCHARSET UTF8 /V2 release-win/installer.nsi
       - shell: pwsh
-        run: |
-          $exe = Get-Item release-win/Muse-Connector-Setup-2.1.0-x64.exe
-          $proc = Start-Process -FilePath $exe.FullName -ArgumentList '/S','/VERIFY' -WindowStyle Hidden -Wait -PassThru
-          if ($proc.ExitCode) { throw 'Verification install failed' }
-          "$((Get-FileHash $exe).Hash)  $($exe.Name)" | Set-Content "$exe.sha256" -Encoding ascii
-          node release-win/verify-workspace.cjs release-win/verify-210/bin/resources/app
+        run: ./release-win/verify-release.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
           name: windows
+          if-no-files-found: error
           path: |
-            release-win/Muse-Connector-Setup-2.1.0-x64.exe*
-            release-win/v2.1.0.md
+            release-win/Muse-Connector-*.exe*
+            release-win/latest.json
+            release-win/SHA256SUMS
+            release-win/v${{ steps.version.outputs.version }}.md
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -50,6 +61,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows
-      - run: gh release create v2.1.0 Muse-Connector-Setup-2.1.0-x64.exe* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Muse Connector 2.1.0" --notes-file v2.1.0.md --latest
+      - run: |
+          sha256sum -c SHA256SUMS
+          gh release create "v$VERSION" Muse-Connector-*.exe* latest.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Muse Connector $VERSION" --notes-file "v$VERSION.md" --latest
         env:
+          VERSION: ${{ needs.build.outputs.version }}
           GH_TOKEN: ${{ github.token }}
