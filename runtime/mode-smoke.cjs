@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-module.exports=async(ui,token,base,root)=>{
+module.exports=async(ui,token,base,root,revoke)=>{
  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
  const call=async(name,args={})=>{
    const r=await fetch(base+'call',{headers,method:'POST',body:JSON.stringify({name,arguments:args})});
@@ -40,7 +40,7 @@ module.exports=async(ui,token,base,root)=>{
  const repeat=await call('run_terminal',{command:'Get-Service -Name Spooler',task_token:inspect.task_token});
  assert.equal(repeat.automatic,true);
  await terminalOutcome(repeat.id);
- await ui('revokeDiagnosis.click()');
+ await revoke('revokeDiagnosis');
  const retry=await call('run_terminal',{command:'Get-Service -Name Spooler',task_token:inspect.task_token});
  assert.equal(retry.state,'pending');
  await ui('reject.click()');
@@ -134,9 +134,8 @@ module.exports=async(ui,token,base,root)=>{
  await call('task_status',{id:long.id,cancel:true});
  assert.equal((await terminalOutcome(long.id)).state,'cancelled');
  console.log('PASS live output, parallel terminal and file read, task list, cancellation');
- assert.match(await ui('revokePython.textContent'),/撤销/);
- await ui('revokePython.click()');
- for(let i=0;i<120&&await ui('revokePython.disabled');i++)await new Promise(r=>setTimeout(r,50));
+ assert.equal(await ui('document.querySelectorAll("#revokePython,#revokeDiagnosis").length'),0);
+ await revoke('revokePython');
  const revoked=await call('project_python',{action:'run',code:'42'});
  assert.equal(revoked.state,'pending');
  await select('read');await select('smart');

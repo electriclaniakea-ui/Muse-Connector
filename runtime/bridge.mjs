@@ -46,8 +46,8 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
   if(files)visible.push(...transferTools);
   let lastNotice=-Infinity;
   if(mode&&process.platform==='win32')visible.push({
-    name:'notify_complete',description:'仅在整轮会话任务成功结束、所有审批和执行结果已确认后调用一次，发送 Windows 完成提醒。不要用于子步骤。',
-    inputSchema:{type:'object',properties:{},additionalProperties:false}
+    name:'notify_complete',description:'仅在整轮会话任务成功结束、所有审批和执行结果已确认后调用一次，发送 Windows 完成提醒。不要用于子步骤。请用 summary 简述完成的任务，勿包含敏感信息。',
+    inputSchema:{type:'object',properties:{summary:{type:'string',maxLength:120}},additionalProperties:false}
   });
   const checks=new Map();
   let closed=false;
@@ -80,11 +80,11 @@ export async function connect(inbox=false,notify=null,servers=[],context={mode:p
     if(closed)return [403,{error:'disconnected'}];
     if(process.platform==='win32'&&input?.name==='notify_complete'){
       const args=input.arguments;
-      if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)return [400,{error:'no arguments expected'}];
+      if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(k=>k!=='summary')||('summary' in args&&(typeof args.summary!=='string'||args.summary.length>120)))return [400,{error:'optional summary up to 120 characters'}];
       if(ext.docs.tasks().length)return [409,{error:'unfinished tasks'}];
       if(performance.now()-lastNotice<15000)return [429,{error:'notification cooldown'}];
       lastNotice=performance.now();
-      notify({state:'completeNotice'});
+      notify({state:'completeNotice',...(args.summary?{summary:args.summary}:{})});
       return wrap(input.name,{queued:true});
     }
     if(files&&transferTools.some(tool=>tool.name===input?.name)){

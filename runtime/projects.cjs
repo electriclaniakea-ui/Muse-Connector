@@ -1,6 +1,6 @@
 const {app,dialog,shell}=require('electron');
 const fs=require('node:fs'),path=require('node:path');
-module.exports=function setup({test,send,win,web,stop,onSkillChange}){
+module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
  const {normalize,update}=require('./project-model/index.cjs');
  const {normalizeUrl}=require('./connection-settings/index.cjs');
  const picked=new Set();
@@ -64,6 +64,7 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange}){
  };
  const sync=()=>{
    persist();
+   try{devices?.publish(model.projects)}catch{send('notice','设备目录未更新，请检查同步配置和存储空间。')}
    send('model',{...model,...options,projects:model.projects.map(p=>({...p,servers:servers(p)}))});
  };
  async function threads(title,source=web){
@@ -331,7 +332,12 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange}){
      const next=update(create?make(folders[0]):p,name,folders);
      if(model.projects.some(x=>(create||x!==p)&&x.name.toLowerCase()===next.name.toLowerCase()))throw Error('项目名称已存在');
      const changed=create||JSON.stringify(p.folders)!==JSON.stringify(next.folders);
-     if(create)identify(next);else if(changed)await stop(p);
+     if(create&&value.join){
+       const shared=devices?.view().projects.find(item=>item.key===value.join);
+       if(!shared||find(value.join)||shared.name!==next.name)throw Error('共享项目已变更，请重新选择');
+       next.key=shared.key;
+       next.mode='ask';
+     }else if(create)identify(next);else if(changed)await stop(p);
      if(create)model.active=model.projects.push(next)-1;
      else {
        if(next.root!==p.root)p.grants={};
@@ -416,5 +422,17 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange}){
    }
    return false;
  }
- return {resolveTitle,routes,usesLinks:()=>!!model.useLinks,remember,find,config,installLocal,updateSources,customSkills:sources.approved,dispose:()=>{unwatch();sources.close()},change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
+ function applyNames(shared){
+   let changed=false;
+   for(const item of shared){
+     const p=find(item.key);
+     if(!p||p.name===item.name)continue;
+     if(model.projects.some(other=>other!==p&&other.name.toLowerCase()===item.name.toLowerCase())){
+       send('notice','共享项目名称冲突，保留本机名称。');continue;
+     }
+     p.name=item.name;changed=true;
+   }
+   if(changed)sync();
+ }
+ return {applyNames,resolveTitle,routes,usesLinks:()=>!!model.useLinks,remember,find,config,installLocal,updateSources,customSkills:sources.approved,dispose:()=>{unwatch();sources.close()},change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
 };

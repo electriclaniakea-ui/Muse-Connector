@@ -8,12 +8,19 @@
 
 [Download for Windows x64](https://github.com/electriclaniakea-ui/Muse-Connector/releases/latest) · [Installation](#install-en) · [Connect Muse](#handoff-en) · [Permissions and privacy](#permissions-en)
 
-## What changed in 2.0
+[Multi-device setup / 多设备同步说明](docs/multi-device.md)
+
+## What changed in 2.1
+
+- Open Settings → Devices and sync to discover your own Tailscale computers. Names save automatically. Enabling sync lets authenticated Muse clients read and cache project names and folder paths. Files and permissions stay local. Multi-device calls require a target device ID.
+- Drag the divider between projects and side chats. Double-click to reset its height.
+
+## Changes in 2.0
 
 - Click a project to switch without opening settings. Right-click for details or removal. Choose Light, Dark or System in Settings.
 - Register a side chat and link its projects. The Connector ID selects the available tools. It is not proof of identity.
 - In Settings → MCP, add a folder, review detected servers and test the selected entry before granting access per project. Expand a server to manage individual tools.
-- Ask Muse to call `notify_complete` when finished. Eligible file reads can be approved from a Windows notification. Check the file name before approving, especially on a shared screen.
+- Ask Muse to call `notify_complete` when finished. Windows notifications show task previews. Click the body for details, approve once, reject, or use a scoped grant when offered. Previews may expose commands or filenames on shared screens.
 
 ## Try it with a sales report
 
@@ -55,7 +62,7 @@ Uninstalling preserves data in `%LOCALAPPDATA%\MuseConnectorRelease` and `%APPDA
 
 ## Desktop MCP services
 
-Version 2.0.0 includes three desktop services. Manage them in **Settings → MCP** and enable individual tools in **Project → MCP**. Projects grant no desktop access by default. The [source edition](MCP/) builds native helpers on demand with .NET Framework 4.8.
+Version 2.1.0 includes three desktop services. Manage them in **Settings → MCP** and enable individual tools in **Project → MCP**. Projects grant no desktop access by default. The [source edition](MCP/) builds native helpers on demand with .NET Framework 4.8.
 
 | Tool prefix | Actions | Scope |
 | --- | --- | --- |
@@ -209,12 +216,17 @@ Muse Connector 为 Muse 提供本地执行环境。你在桌面端选好项目�
 
 [安装 Windows 桌面端](#install) · [让 Muse 引导连接](#handoff) · [了解权限与数据流向](#permissions)
 
+## 2.1 新功能
+
+- 设置顺序为项目、设备与同步、连接、Skills、MCP、外观、日志、协作说明。侧栏的项目与旁聊分隔线支持拖动，双击恢复默认高度。
+- [启用多设备同步](docs/multi-device.md)后，同一 Tailscale 个人账号下的电脑可共享项目名和目录路径，已鉴权的 Muse 可保存目录副本。工具调用需携带目标设备 ID，文件和权限保留在本机。
+
 ## 2.0 新功能
 
 - 左键切换项目，右键查看详情或删除项目。全局设置中的外观可选浅色、深色或跟随系统。
 - 登记旁聊后可关联多个项目。连接编号用于选择工具范围，不能作为身份凭据。
 - 在「设置 → MCP」添加目录，核对扫描结果并测试所选入口，再按项目授权。展开服务可管理单个工具。
-- 需要完工提醒时，请让 Muse 完成任务后调用 `notify_complete`。部分文件读取请求可在 Windows 通知中直接批准。批准前请核对文件名，共享屏幕时注意通知内容。
+- 需要完工提醒时，请让 Muse 完成任务后调用 `notify_complete`。审批通知显示任务摘要，可批准一次、拒绝或使用当前可用的持续授权。点击正文查看详情。共享屏幕时请注意命令和文件名等信息。
 
 ## 用它完成一次工作
 
@@ -254,11 +266,11 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 
 安装版配置位于 `%LOCALAPPDATA%\MuseConnectorRelease` 和 `%APPDATA%\MuseConnectorReleaseDesktop`。卸载会保留这些数据。以下手动命令和口令路径仅适用于源码版。
 
-安装版 2.0.0 已内置三个桌面 MCP。安装目录下的 `bin/resources/app/MCP/rdp/Muse-rdp.exe` 用于在子会话中开启共享。可选主桌面服务需退出发行版后运行 `bin/Install-Windows-MCP.cmd` 联网安装。项目默认不授权。
+安装版 2.1.0 已内置三个桌面 MCP。安装目录下的 `bin/resources/app/MCP/rdp/Muse-rdp.exe` 用于在子会话中开启共享。可选主桌面服务需退出发行版后运行 `bin/Install-Windows-MCP.cmd` 联网安装。项目默认不授权。
 
 ## 桌面 MCP 服务
 
-双击 `Muse-Desktop.cmd`，在「设置 → MCP」管理服务，在「项目 → MCP」勾选要给 Muse 的工具。源码版首次从 [MCP](MCP/) 注册三个 stdio 服务，默认无授权。桌面程序按需用 .NET Framework 4.8 编译。只读模式停用，全部提问逐次确认，全部允许直接调用已勾选项，智能批准可选择本连接同一工具授权 30 分钟（所有对话、不同参数）。断开连接会清除限时授权。安装版 2.0.0 同样支持这些功能。
+双击 `Muse-Desktop.cmd`，在「设置 → MCP」管理服务，在「项目 → MCP」勾选要给 Muse 的工具。源码版首次从 [MCP](MCP/) 注册三个 stdio 服务，默认无授权。桌面程序按需用 .NET Framework 4.8 编译。只读模式停用，全部提问逐次确认，全部允许直接调用已勾选项，智能批准可选择本连接同一工具授权 30 分钟（所有对话、不同参数）。断开连接会清除限时授权。安装版 2.1.0 同样支持这些功能。
 
 | 工具前缀 | 操作 | 操作范围 |
 | --- | --- | --- |

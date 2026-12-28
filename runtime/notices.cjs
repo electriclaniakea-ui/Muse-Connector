@@ -1,5 +1,25 @@
 const {randomBytes}=require('node:crypto');
 const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+function preview(value,limit){
+  const clean=String(value||'').replace(/[\p{C}\s]+/gu,' ').trim();
+  if(/password|passwd|secret|token|api[_-]?key|authorization|bearer |cookie|private key|密码|密钥|口令|sk-[\w-]{12}|:\/\/[^ /]+@/i.test(clean))return '敏感内容已隐藏';
+  const chars=Array.from(clean);
+  return chars.length>limit?chars.slice(0,limit).join('')+'…':clean;
+}
+function approval(r){
+  const kind={terminal:'终端',compute:'计算',edit:'修改',read:'读取',mcp:'MCP',undo:'撤销',transfer:'传输',resource:'复制'}[r.kind]||'本机操作';
+  let detail=r.body||r.target;
+  if(r.kind==='read'){
+    try{const {files}=JSON.parse(r.body);if(Array.isArray(files))detail=files.join('、')}catch{}
+  }
+  const scope=r.kind==='mcp'&&r.grant==='mcpTool'?'此工具 30 分钟（跨旁聊）':
+    r.kind==='terminal'?({python:'本连接 Python（跨旁聊）',connection:'本连接所有终端命令（跨旁聊）',diagnosis:'本任务只读 30 分钟'}[r.grant]):null;
+  const buttons=[['批准一次','accept']];
+  if(typeof scope==='string')buttons.push([{python:'允许本连接 Python',connection:'允许本连接终端',diagnosis:'本任务只读 30 分钟',mcpTool:'此工具 30 分钟'}[r.grant],'rememberTerminal']);
+  buttons.push(['拒绝','reject']);
+  const header=[preview(r.projectName||'当前项目',16),kind,preview(r.name,32)].filter(Boolean).join(' · ');
+  return {buttons,body:[header,typeof scope==='string'?'持续授权：'+scope:'',preview(detail,64)].filter(Boolean).join('\n')};
+}
 module.exports=function notices(Notification,focus,decide,fail){
   let review,done;
   function close(item){
@@ -31,24 +51,16 @@ module.exports=function notices(Notification,focus,decide,fail){
     if(!decide(item.request,action))focus(true);
   });
   return {
-    complete(project){
+    complete(project,summary){
       close(done);
-      done=show('Muse · 任务已完成',project+' · 点击打开连接器',[]);
+      done=show('Muse · 任务已完成',preview(project,20)+' · '+(preview(summary,72)||'点击打开连接器'),[]);
     },
     sync(r){
       if(review&&review.request===r&&!r.running)return;
       close(review);review=null;
       if(!r||r.running||r.state!=='pending')return;
-      const project=r.projectName||'当前项目';
-      let file;
-      if(r.kind==='read'&&r.name==='read_file'){
-        try{const {files}=JSON.parse(r.body);if(files.length===1)file=files[0]}catch{}
-      }
-      const scope=project+' / '+(r.folder||1)+' / '+file;
-      const quick=!!file&&scope.length<=42&&!/[\p{C}\p{Zl}\p{Zp}]/u.test(scope);
-      const buttons=[['查看详情',null],['拒绝','reject']];
-      if(quick)buttons.push(['允许读取一次','accept']);
-      review=show('Muse · 等待审批',quick?'读取 '+scope:project+' · '+({terminal:'终端',compute:'计算',edit:'文件修改',read:'读取',mcp:'外部工具'}[r.kind]||'本机操作'),buttons);
+      const {body,buttons}=approval(r);
+      review=show('Muse · 等待审批',body,buttons);
       if(review){
         const item=review;
         item.request=r;item.expires=Date.now()+120000;

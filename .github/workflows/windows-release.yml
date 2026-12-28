@@ -1,8 +1,8 @@
-name: Windows release 2.0.0
+name: Windows release 2.1.0
 on:
   push:
     branches: [main]
-    paths: [release-win/v2.0.0.md]
+    paths: [release-win/v2.1.0.md]
 permissions:
   contents: read
 jobs:
@@ -30,17 +30,17 @@ jobs:
       - run: ./release-win/tools/nsis/makensis.exe /INPUTCHARSET UTF8 /V2 release-win/installer.nsi
       - shell: pwsh
         run: |
-          $exe = Get-Item release-win/Muse-Connector-Setup-2.0.0-x64.exe
+          $exe = Get-Item release-win/Muse-Connector-Setup-2.1.0-x64.exe
           $proc = Start-Process -FilePath $exe.FullName -ArgumentList '/S','/VERIFY' -WindowStyle Hidden -Wait -PassThru
           if ($proc.ExitCode) { throw 'Verification install failed' }
           "$((Get-FileHash $exe).Hash)  $($exe.Name)" | Set-Content "$exe.sha256" -Encoding ascii
-          node release-win/verify-workspace.cjs release-win/verify-200/bin/resources/app
+          node release-win/verify-workspace.cjs release-win/verify-210/bin/resources/app
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
-            release-win/Muse-Connector-Setup-2.0.0-x64.exe*
-            release-win/v2.0.0.md
+            release-win/Muse-Connector-Setup-2.1.0-x64.exe*
+            release-win/v2.1.0.md
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -50,6 +50,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows
-      - run: gh release create v2.0.0 Muse-Connector-Setup-2.0.0-x64.exe* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Muse Connector 2.0.0" --notes-file v2.0.0.md --latest
+      - run: gh release create v2.1.0 Muse-Connector-Setup-2.1.0-x64.exe* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Muse Connector 2.1.0" --notes-file v2.1.0.md --latest
         env:
           GH_TOKEN: ${{ github.token }}

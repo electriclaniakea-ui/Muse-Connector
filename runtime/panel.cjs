@@ -2,6 +2,40 @@ const {ipcRenderer}=require('electron');
 window.addEventListener('DOMContentLoaded',()=>{
   const $=id=>document.getElementById(id);
   document.querySelectorAll('button').forEach(b=>b.onclick=()=>ipcRenderer.send('action',b.id));
+  const split=$('projectSplit'),list=$('projects'),splitKey='muse.connector.projectHeight';
+  let preferred=0,drag=null;
+  try{preferred=Number(localStorage.getItem(splitKey))||0}catch{}
+  function sizeList(){
+    if(!split.offsetWidth)return;
+    const min=46,max=Math.max(min,list.offsetHeight+$('threadsPanel').parentElement.clientHeight-90);
+    list.classList.toggle('sized',preferred>0);
+    list.style.setProperty('--listHeight',Math.min(max,Math.max(min,preferred))+'px');
+    for(const [key,value] of Object.entries({min,max,now:list.offsetHeight}))split.setAttribute('aria-value'+key,value);
+  }
+  function rememberHeight(){
+    preferred=preferred?list.offsetHeight:0;
+    try{localStorage.setItem(splitKey,String(preferred))}catch{}
+  }
+  split.onpointerdown=e=>{
+    if(e.button!==0||drag)return;
+    drag={id:e.pointerId,y:e.clientY,height:list.offsetHeight};
+    split.setPointerCapture(e.pointerId);
+    document.documentElement.classList.add('dragSplit');split.classList.add('dragging');
+  };
+  split.onpointermove=e=>{
+    if(drag?.id!==e.pointerId)return;
+    preferred=Math.max(1,drag.height+e.clientY-drag.y);sizeList();
+  };
+  split.onlostpointercapture=()=>{
+    drag=null;document.documentElement.classList.remove('dragSplit');split.classList.remove('dragging');rememberHeight();
+  };
+  split.ondblclick=()=>{preferred=0;sizeList();rememberHeight()};
+  split.onkeydown=e=>{
+    if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+    e.preventDefault();preferred=list.offsetHeight+(e.key==='ArrowDown'?16:-16);sizeList();rememberHeight();
+  };
+  new ResizeObserver(sizeList).observe(document.querySelector('aside'));
+  window.addEventListener('resize',sizeList);
   const themeKey='muse.connector.appearance';
   const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)');
   let appearance='system';
@@ -169,6 +203,103 @@ window.addEventListener('DOMContentLoaded',()=>{
   const buttonLocal=(label,fn)=>{
     const el=document.createElement('button');el.textContent=label;el.onclick=fn;return el;
   };
+  let device,join=null,confirmOff=0,renameTimer,manualSeq=0,manualNode='',requestedSync=false;
+  const deviceAction=(op,extra={})=>action('devices',{op,...extra});
+  function deviceForm(){
+    if(!device)return;
+    if(document.activeElement!==$('deviceName')&&!renameTimer)$('deviceName').value=device.name;
+    $('deviceDisable').textContent='关闭同步';confirmOff=0;
+  }
+  function saveDeviceName(){
+    clearTimeout(renameTimer);renameTimer=null;
+    if(!device)return;
+    const name=$('deviceName').value.trim();
+    if(!name){if(document.activeElement!==$('deviceName'))$('deviceName').value=device.name;return}
+    if(name!==device.name)deviceAction('rename',{name});
+  }
+  $('deviceName').oninput=e=>{
+    clearTimeout(renameTimer);renameTimer=null;
+    if(!e.isComposing)renameTimer=setTimeout(saveDeviceName,450);
+  };
+  $('deviceName').onblur=saveDeviceName;
+  $('deviceName').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.target.blur()};
+  $('deviceRun').onclick=()=>{requestedSync=true;deviceAction('run');action('networkStatus')};
+  $('deviceDisable').onclick=()=>{
+    if(Date.now()>confirmOff){
+      confirmOff=Date.now()+8000;
+      $('deviceDisable').textContent='确认关闭并清除远端缓存';
+      setTimeout(()=>{if(Date.now()>=confirmOff)deviceForm()},8100);return;
+    }
+    deviceAction('disable');
+  };
+  function manualStep(){
+    manualSeq++;manualNode='';
+    $('manualHint').textContent='第 1 步，共 2 步。在另一台电脑的「我的设备」中复制本机地址，粘贴到这里。';
+    $('manualUrl').readOnly=false;$('manualError').textContent='';
+    $('manualNext').textContent='下一步';$('manualNext').disabled=false;
+    $('manualCancel').textContent='取消';
+  }
+  $('manualAdd').onclick=()=>{
+    manualStep();$('manualUrl').value='';$('manualDevice').showModal();$('manualUrl').focus();
+  };
+  $('manualDevice').onclose=()=>manualSeq++;
+  $('manualCancel').onclick=()=>manualNode?manualStep():$('manualDevice').close();
+  $('manualUrl').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('manualNext').click()};
+  $('manualNext').onclick=()=>{
+    const address=$('manualUrl').value.trim();
+    if(!address){$('manualError').textContent='请输入对方的地址。';return}
+    $('manualError').textContent='';$('manualNext').disabled=true;$('manualUrl').readOnly=true;
+    $('manualNext').textContent=manualNode?'正在同步…':'正在核对…';
+    deviceAction('manual',{seq:++manualSeq,address:address.includes('://')?address:'https://'+address,node:manualNode});
+  };
+  function renderDevices(){
+    if(!device)return;
+    const local={id:device.id,name:device.name};
+    const rows=[local,...device.devices.filter(d=>d.id!==device.id)];
+    $('deviceList').replaceChildren(...rows.map(d=>{
+      const row=document.createElement('div'),name=document.createElement('strong');
+      const url=document.createElement('span'),status=document.createElement('small');
+      row.className='deviceEntry';row.setAttribute('role','listitem');
+      name.textContent=d.name+(d===local?'（本机）':'');name.title=d.id;name.style.userSelect='text';
+      url.textContent=(d===local&&detected)||device.addresses?.[d.id]||'地址待更新';
+      const ok=device.synced?.includes(d.id);
+      status.textContent=d===local?(device.busy?'同步中…':device.legacy?'旧版同步':device.enabled?'已启用':'未启用'):(ok?'已同步':'已缓存');
+      if(ok)status.className='good';
+      row.append(name,url,status);return row;
+    }));
+    $('manualAdd').disabled=!device.enabled||device.legacy;
+    $('manualAdd').title=$('manualAdd').disabled?'请先启用自动发现':'';
+    $('deviceRun').disabled=!!device.busy;
+    $('deviceRun').textContent=device.busy?'同步中…':device.enabled&&!device.legacy?'立即同步':'启用自动发现';
+    $('deviceRun').title=device.status||'';
+    $('deviceDisable').hidden=!device.enabled&&!device.legacy;
+  }
+  function locations(item,host,others){
+    for(const l of item.locations){
+      if(others&&l.deviceId===device.id)continue;
+      const name=device.devices.find(d=>d.id===l.deviceId)?.name||'设备';
+      for(const folder of l.folders){
+        const line=document.createElement('p');
+        line.textContent=name+' · '+l.deviceId.slice(0,8)+'  '+folder;host.append(line);
+      }
+    }
+  }
+  function drawShared(){
+    if(!device||!model)return;
+    for(const el of document.querySelectorAll('[data-remote-project]'))el.remove();
+    renderDevices();$('otherFolders').replaceChildren();
+    if(!model.projects.length)$('projects').textContent=device.enabled&&device.projects.length?'':'暂无项目';
+    if(!device.enabled)return;
+    for(const item of device.projects){
+      if(item.key===(creating?join?.key:current().key))locations(item,$('otherFolders'),true);
+      if(model.projects.some(p=>p.key===item.key))continue;
+      for(const host of ['projects','projectIndex']){
+        const el=buttonLocal(item.name+' · 远端',()=>{join=item;action('library','new')});
+        el.dataset.remoteProject=item.key;el.className='project';
+        el.title='查看所属设备和目录';$(host).append(el);
+      }
+    }
+  }
   function drawFolders(){
     $('folderCount').textContent=folders.length+' / 10';
     $('pickFolders').disabled=folders.length>=10;
@@ -183,17 +314,13 @@ window.addEventListener('DOMContentLoaded',()=>{
       return row;
     }));
   }
-  let online=new Set();
-  function residents(){
-    if(!model)return;
-    const p=current(),on=online.has(p.key);
-    $('revokeDiagnosis').hidden=!on||p.mode!=='smart';
-    $('revokePython').hidden=!on||p.mode==='read';
-  }
   function editProject(create){
-    creating=create;residents();
+    creating=create;
     const p=current();
-    $('projectName').value=create?'':p.name;
+    if(!create)join=null;
+    $('projectName').readOnly=!!join;
+    $('projectName').value=create?(join?.name||''):p.name;
+    drawShared();
     folders=create?[]:[...p.folders];
     $('overview').hidden=create;
     $('saveProject').hidden=$('resetProject').hidden=!create;
@@ -213,11 +340,13 @@ window.addEventListener('DOMContentLoaded',()=>{
     renderAccess();
     for(const el of document.querySelectorAll('[data-page]'))el.hidden=el.dataset.page!==id;
     for(const el of document.querySelectorAll('[data-tab]'))el.classList.toggle('chosen',el.dataset.tab===id);
-    $('pageTitle').textContent=create?'新建项目':({project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明',appearance:'外观'})[id];
+    $('pageTitle').textContent=create?'新建项目':({project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明',appearance:'外观',devices:'设备与同步'})[id];
     $('libMessage').textContent='';
     $('settingsContent').scrollTop=0;
-    if(create)$('projectName').focus();
+    if(create&&join){$('pageTitle').textContent='项目详情 · '+join.name;$('saveProject').textContent='添加本机目录'}
+    else if(create){$('saveProject').textContent='创建项目';$('projectName').focus()}
     if(globalSettings&&id==='project')$('pageTitle').textContent='项目管理';
+    if(id==='devices'){action('networkStatus');deviceForm();drawShared();if(!device)$('deviceMessage').textContent='设备配置不可用，请检查本机数据目录。'}
     if(id==='network'){
       $('endpoint').value=model.endpoint||'';
       $('autoConnect').checked=model.autoConnect!==false;
@@ -225,7 +354,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
   }
   for(const el of document.querySelectorAll('[data-tab]'))el.onclick=()=>tab(el.dataset.tab);
-  $('newGlobal').onclick=$('add').onclick=()=>action('library','new');
+  $('newGlobal').onclick=$('add').onclick=()=>{join=null;action('library','new')};
   $('library').onclick=()=>action('library','skills');
   let savingKey='';
   function autoSave(){
@@ -250,7 +379,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('projectName').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('projectName').blur()};
   $('saveProject').onclick=()=>{
     if(!$('projectName').value.trim()||!folders.length){$('libMessage').textContent='请填写项目名称并添加至少一个文件夹。';return}
-    action('saveProject',{create:creating,name:$('projectName').value,folders});
+    action('saveProject',{create:creating,join:join?.key,name:$('projectName').value,folders});
   };
   $('remove').onclick=()=>{
     $('deleteBox').hidden=false;
@@ -413,8 +542,6 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('undo').onclick=()=>action('undo',undoId);
   $('accept').onclick=()=>action('accept',reviewId);
   $('reject').onclick=()=>action('reject',reviewId);
-  $('revokeDiagnosis').onclick=()=>action('revokeDiagnosis');
-  $('revokePython').onclick=()=>{ $('revokePython').disabled=true; action('revokePython') };
   $('rememberTerminal').onclick=()=>action('rememberTerminal',reviewId);
   $('stopTerminal').onclick=()=>{
     $('stopTerminal').disabled=true;
@@ -430,7 +557,6 @@ window.addEventListener('DOMContentLoaded',()=>{
     add:'自定义项目名称，选择 1 至 10 个文件夹，保存后关联旁聊。',
     projects:'单击切换项目，右键查看详情或删除项目。',
     review:'打开队首请求，稍后处理会保留请求，十分钟后过期。',
-    revokePython:'结束当前 Python 内核，撤销连接授权并清除内存变量。',
     folder:'用文件资源管理器打开当前项目。',reload:'重新加载 Muse 网页。',browser:'在默认浏览器中打开 Muse。'
   };
   for(const [id,text] of Object.entries(help))$(id).dataset.help=text;
@@ -536,7 +662,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
   }
   $('filter').oninput=filter;
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('projectMenu').hidden){closeMenu(true);return}if($('reviewPage').open)$('later').click();else if(!$('libraryPage').hidden)action('done')}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('manualDevice').open)return;if(!$('projectMenu').hidden){closeMenu(true);return}if($('reviewPage').open)$('later').click();else if(!$('libraryPage').hidden)action('done')}});
 
   ipcRenderer.on('update',(_, {kind,data})=>{
     if(kind==='railWidth'){
@@ -592,10 +718,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       if(scanning&&$('mcpResults').textContent.endsWith('…'))$('mcpResults').textContent='未完成操作，请核对目录或重新扫描。';
       scanning=false;updateMcpButtons();$('mcpSave').disabled=false;
     }
-    if(kind==='residents'){online=new Set(data);residents()}
     if(kind==='pythonAccess'||kind==='pythonStatus'){
-      $('revokePython').disabled=false;
-      $('revokePython').textContent=data?'撤销本次 Python 授权并结束会话':'结束 Python 会话';
       if(!data&&kind==='pythonAccess')$('note').textContent='本次 Python 授权已清除，计算会话已结束。';
     }
     if(kind==='terminalRunning'){
@@ -737,6 +860,33 @@ window.addEventListener('DOMContentLoaded',()=>{
         $('note').textContent='终端未正常完成。请核对退出状态和已经产生的改动。';
       }else if(data.state==='cancelled')$('note').textContent='旧连接已关闭，原审批失效。';
     }
+    if(kind==='devices'){
+      const reset=!device||data.enabled!==device.enabled;
+      const finished=device?.busy&&!data.busy;
+      device=data;if(reset)deviceForm();drawShared();
+      if(reset)$('deviceMessage').textContent='';
+      if(finished&&requestedSync){
+        requestedSync=false;
+        $('deviceMessage').textContent=data.enabled?data.status:'';
+      }
+      return;
+    }
+    if(kind==='deviceMessage'){if(data)requestedSync=false;$('deviceMessage').textContent=data;return}
+    if(kind==='manualResult'){
+      if(data.seq!==manualSeq||!$('manualDevice').open)return;
+      $('manualNext').disabled=false;
+      if(data.error){
+        $('manualError').textContent=data.error;$('manualUrl').readOnly=!!manualNode;
+        $('manualNext').textContent=manualNode?'重试':'下一步';
+      }else if(data.id){
+        $('manualDevice').close();$('deviceMessage').textContent='已同步 '+data.name;
+      }else{
+        manualNode=data.node;$('manualUrl').value=data.url;
+        $('manualHint').textContent='第 2 步，共 2 步。已核对同账号设备。确认对方已开启自动发现并连接工具。';
+        $('manualCancel').textContent='上一步';$('manualNext').textContent='添加并同步';
+      }
+      return;
+    }
     if(kind==='picked'){
       const next=[...new Set([...folders,...data])];
       if(next.length>10){$('libMessage').textContent='每个项目最多 10 个文件夹，请减少选择数量。';return}
@@ -744,6 +894,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
     if(kind==='network'){
       detected=data.url||'';$('useDetected').disabled=!detected;
+      renderDevices();
       $('netStatus').textContent=(data.online?'已在线':'未检测到在线设备')+' · '+(data.forwarding?'已转发至 4097':'未确认 4097 转发')+' '+detected;
     }
     if(kind==='projectSaved'){
@@ -858,10 +1009,11 @@ window.addEventListener('DOMContentLoaded',()=>{
       $('path').textContent=p.root;
       $('projectIndex').replaceChildren(...data.projects.map((item,i)=>buttonLocal(item.name+' · '+item.folders.length+' 个目录',()=>i===data.active?action('library','project'):action('select',i))));
       if(!data.projects.length)$('projects').textContent='暂无项目';
+      drawShared();sizeList();
       for(const id of ['toggle','scan','mode'])$(id).disabled=!data.projects.length;
       drawLinks(p);
       $('guideText').textContent=data.manual;
-      demo=data.demo;residents();
+      demo=data.demo;
       renderAccess();
     }
     if(kind==='notice')$('libMessage').textContent=$('note').textContent=data;
@@ -873,16 +1025,12 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
     if(kind==='state'){
       const on=data==='online';
-      $('revokeDiagnosis').hidden=!on||$('mode').value!=='smart';
-      $('revokePython').hidden=!on||$('mode').value==='read';
-      $('revokePython').disabled=false;
-      $('revokePython').textContent='结束 Python 会话';
       if(on)$('note').textContent='';
       if(!on){undoId=null;$('undo').hidden=true}
       $('state').textContent=on?'工具已连接':data==='connecting'?'连接中…':data==='failed'?'工具连接失败':'工具未启动';
       $('state').className=on?'active':'';
       $('toggle').disabled=!model?.projects.length||data==='connecting';
-      $('toggle').textContent=on?'断开连接':'连接本机工具';residents();
+      $('toggle').textContent=on?'断开连接':'连接本机工具';
     }
     if(kind==='event'){
       if(!$('logList').children.length)$('logList').textContent='';

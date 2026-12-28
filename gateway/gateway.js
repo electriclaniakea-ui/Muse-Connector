@@ -4,7 +4,7 @@
  *
  * 作用：坐在 OpenCode serve（127.0.0.1:4096）前面，替它挡子弹。
  *   - 只放行白名单里的「方法 + 路径」，其余一律 403
- *   - 除探活外强制校验 Bearer token
+ *   - 探活公开，设备同步独立认证，其余请求校验 Bearer token
  *   - 请求异步写入文件，避免控制台暂停时阻塞请求
  *
  * 设计原则：判定只发生在这里，不依赖 OpenCode 内部的 permission 规则。
@@ -18,9 +18,48 @@ const crypto = require('node:crypto');
 
 const ROOT = __dirname;
 const customSkills={items:[]};
-let threadProbeUntil=0;
+let threadProbeUntil=0,deviceState=null;
+const exchanges=new Map();
+let peerWindow=0,peerCount=0;
+function discovery(req,res,action){
+  res.setHeader('Cache-Control','no-store');
+  const login=req.headers['tailscale-user-login'],node=req.headers['x-muse-node'],nonce=req.headers['x-muse-nonce'];
+  if(!process.connected||!deviceState?.automatic)return sendJson(res,404,{error:'disabled'});
+  if(!login||!node||!nonce||!/^[a-f0-9]{48}$/.test(nonce))return sendJson(res,403,{error:'denied'});
+  if(Date.now()>peerWindow){peerWindow=Date.now()+60000;peerCount=0}
+  if(++peerCount>120||exchanges.size>=24)return sendJson(res,429,{error:'busy'});
+  const peerRequest=crypto.randomUUID();
+  const timer=setTimeout(()=>{exchanges.delete(peerRequest);sendJson(res,503,{error:'timeout'})},10000);
+  exchanges.set(peerRequest,reply=>{
+    clearTimeout(timer);exchanges.delete(peerRequest);
+    if(!reply||!deviceState?.automatic)return sendJson(res,403,{error:'denied'});
+    sendJson(res,200,reply);
+  });
+  process.send({peerRequest,discovery:{action,node,nonce,login}});
+}
+function exchange(req,res){
+  res.setHeader('Cache-Control','no-store');
+  if(!deviceState||deviceState.automatic||!process.connected)return sendJson(res,404,{error:'disabled'});
+  if(Date.now()>peerWindow){peerWindow=Date.now()+60000;peerCount=0}
+  if(++peerCount>60||exchanges.size>=8)return sendJson(res,429,{error:'busy'});
+  let packet='';
+  req.setTimeout(10000,()=>req.destroy());
+  req.setEncoding('ascii');
+  req.on('error',()=>{});
+  req.on('data',chunk=>{packet+=chunk;if(packet.length>1572864)req.destroy()});
+  req.on('end',()=>{
+    if(!process.connected||!deviceState||packet.length>1572864)return res.end();
+    const peerRequest=crypto.randomUUID();
+    const timer=setTimeout(()=>{exchanges.delete(peerRequest);res.writeHead(503);res.end()},8000);
+    exchanges.set(peerRequest,reply=>{
+      clearTimeout(timer);exchanges.delete(peerRequest);
+      res.writeHead(reply?200:403,{'Content-Type':'text/plain'});res.end(reply||'');
+    });
+    process.send({peerRequest,packet});
+  });
+}
 const mcpConfig=process.send&&process.argv.includes('--desktop-mcp')
-  ?new Promise(resolve=>process.once('message',m=>{customSkills.items=m?.customSkills||[];resolve(m)})):Promise.resolve({});
+  ?new Promise(resolve=>process.once('message',m=>{deviceState=m?.deviceState||null;customSkills.items=m?.customSkills||[];resolve(m)})):Promise.resolve({});
 let skills = process.argv.includes('--skills') ? import('../runtime/bridge.mjs').then(async m=>{
   const config=await mcpConfig;
   const notify=process.send?delivery=>process.connected&&process.send({delivery}):null;
@@ -154,6 +193,10 @@ const server = http.createServer((req, res) => {
     return finish(200, 'allow', 'ping');
   }
 
+  if(method==='GET'&&(req.url==='/v1/device-index'||req.url==='/v1/device-confirm'))
+    return discovery(req,res,req.url.slice('/v1/device-'.length));
+  // Group-authenticated encrypted metadata only, never forwarded to tools.
+  if(method==='POST'&&req.url==='/v1/peer-sync')return exchange(req,res);
   // 2) 口令
   if (!tokenOk(req.headers['authorization'])) {
     sendJson(res, 401, { error: 'unauthorized', hint: 'need Authorization: Bearer <token>' }, { 'www-authenticate': 'Bearer' });
@@ -162,6 +205,13 @@ const server = http.createServer((req, res) => {
 
   if (skills) {
     res.setHeader('Cache-Control','no-store');
+    if(method==='GET'&&req.url==='/v1/workspace'){
+      return deviceState?.workspace?sendJson(res,200,deviceState.workspace):sendJson(res,404,{error:'disabled'});
+    }
+    const target=req.headers['x-muse-device'];
+    if((target&&target!==deviceState?.id)||(deviceState?.workspace&&method==='POST'&&target!==deviceState.id)){
+      return sendJson(res,409,{error:'device_mismatch'});
+    }
     // Observe field categories only. Never infer identity from a caller-supplied header.
     if(process.connected&&Date.now()<threadProbeUntil&&
        ((method==='GET'&&req.url==='/v1/catalog')||(method==='POST'&&req.url==='/v1/call'))){
@@ -191,6 +241,9 @@ const server = http.createServer((req, res) => {
       .catch(()=>[503,{error:'tool_unavailable'}])
       .then(([code,data])=>{
         let {audit,...response}=data;
+        if(deviceState&&req.url==='/v1/catalog'&&code===200){
+          response.device={id:deviceState.id,name:deviceState.name,requireTarget:!!deviceState.workspace};
+        }
         if(data.tool&&!audit&&data.tool!=='task_status'){
           try{
             const task=JSON.parse(data.content[0].text);
@@ -292,6 +345,8 @@ server.listen(LISTEN.port, LISTEN.host, () => {
 });
 let resumeBridge;
 if(process.send&&skills)process.on('message',async msg=>{
+  if(msg?.peerResponse){exchanges.get(msg.peerResponse)?.(msg.packet);return}
+  if(msg&&Object.hasOwn(msg,'deviceState')&&!msg.project){deviceState=msg.deviceState;return}
   if(msg?.probeThreads===true){threadProbeUntil=Date.now()+30000;return}
   if(['add','remove','refresh','bindings'].includes(msg?.update)){
     try{

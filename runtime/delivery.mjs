@@ -127,7 +127,10 @@ export function delivery(root,notify,tree=false,context={}){
     edit,
     async close(){
       closed=true;
+      pythonGranted=false;
+      trustedTerminalConnection=false;
       grants.clear();
+      mcpGrants.clear();
       const jobs=[];
       for(const r of records.values()){
         clearTimeout(r.timer);

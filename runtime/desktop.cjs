@@ -9,7 +9,19 @@ const smokeProfile=test&&process.env.MUSE_SMOKE_PROFILE;
 const smokePort=process.env.MUSE_SMOKE_PORT||'14097';
 app.setPath('userData',smokeProfile||path.join(app.getPath('appData'),'MuseConnectorDesktop'+(test?'-test':'')));
 if(!app.requestSingleInstanceLock()){app.quit();return}
-let win,chat,worker,projects,pending;
+let win,chat,worker,projects,pending,devices;
+function deviceInfo(){
+  const v=devices?.view();
+  if(!v?.enabled)return null;
+  const {id,name,cloud,projects,devices:list}=v;
+  return {id,name,automatic:!v.legacy,...(cloud?{workspace:{version:1,id,devices:list,projects}}:{})};
+}
+function refreshDevices(merged=false){
+  if(!devices)return;
+  if(merged)projects?.applyNames(devices.view().projects);
+  send('devices',devices.view());
+  if(worker?.connected&&!worker.stopping)worker.send({deviceState:deviceInfo()});
+}
 const online=new Set(),pythonGrants=new Set();
 function publish(){
   send('residents',[...online]);
@@ -38,7 +50,7 @@ function syncQueue(){
 }
 function updateDraft(r){
   if(r.state==='completeNotice'){
-    if(!closing&&!worker?.stopping&&![...queue.values(),...active.values()].some(t=>t.projectKey===r.projectKey))notices?.complete(r.projectName||'当前项目');
+    if(!closing&&!worker?.stopping&&![...queue.values(),...active.values()].some(t=>t.projectKey===r.projectKey))notices?.complete(r.projectName||'当前项目',r.summary);
     return;
   }
   if(r.state==='pythonAccess'){
@@ -109,10 +121,16 @@ function toggle(){
   send('state','connecting');
   const initial=projects.config(projects.current());
   child.initializing=true;
-  child.send({project:projects.usesLinks()?projects.routes().map(projects.config):initial});
+  child.send({deviceState:deviceInfo(),project:projects.usesLinks()?projects.routes().map(projects.config):initial});
   child.stdout.resume();child.stderr.resume();
   child.on('message',r=>{
     if(worker!==child)return;
+    if(r.peerRequest){
+      const reply=packet=>{if(child.connected)child.send({peerResponse:r.peerRequest,packet:packet||null})};
+      if(r.discovery)Promise.resolve(devices?.serve(r.discovery)).then(reply,()=>reply(null));
+      else try{reply(devices?.receive(r.packet))}catch{reply(null)}
+      return;
+    }
     if(r.updated)return;
     if(r.threadProbe)return send('threadProbe',r.threadProbe);
     if(r.delivery)return updateDraft(r.delivery);
@@ -165,7 +183,7 @@ app.whenReady().then(async()=>{
     stopWorker().then(()=>{if(!win.isDestroyed())win.close()});
   });
   let receipts;
-  win.on('closed',()=>{receipts?.close();projects?.dispose();projects?.persist();if(!web.isDestroyed())web.close();app.quit()});
+  win.on('closed',()=>{devices?.close();receipts?.close();projects?.dispose();projects?.persist();if(!web.isDestroyed())web.close();app.quit()});
   let busy=false;
   function decideReview(action,value){
       if(busy){send('reviewBusy');return}
@@ -236,7 +254,11 @@ app.whenReady().then(async()=>{
     await updateWorker(worker,'add',{project:projects.config(p)});
     online.add(p.key);publish();
   }
-  projects=require('./projects.cjs')({test:test||checking,win,web:threadWeb,send,onSkillChange,stop:async p=>{
+  if(!test&&!checking){
+    try{devices=require('./device-sync.cjs').create(app.getPath('userData'),require('electron').safeStorage,refreshDevices)}
+    catch{send('notice','无法读取设备配置，已暂停同步')}
+  }
+  projects=require('./projects.cjs')({devices,test:test||checking,win,web:threadWeb,send,onSkillChange,stop:async p=>{
     if(!worker||worker.stopping||!online.has(p.key))return;
     await disable(p);
     paused.add(p.key);
@@ -291,6 +313,26 @@ app.whenReady().then(async()=>{
   function complete(){busy=false;deferred.shift()?.()}
   ipcMain.on('action',function handle(e,action,value){
     if(e.sender!==local||e.senderFrame!==local.mainFrame)return;
+    if(action==='devices'){
+      if(!devices)return send('deviceMessage','设备同步未加载');
+      if(value.op==='manual'){
+        devices.manual(value.address,value.node).then(
+          result=>send('manualResult',{seq:value.seq,...result}),
+          ()=>send('manualResult',{seq:value.seq,error:value.node?'无法连接，请检查两端工具连接和 HTTPS 转发。':'请输入同一 Tailscale 账号下另一台电脑的 HTTPS 根地址。'}));
+      }else if(value.op==='rename'){
+        try{devices.rename(value.name);send('deviceMessage','')}
+        catch{send('deviceMessage','名称未保存，请检查名称和存储空间。')}
+      }else if(value.op==='disable'){
+        try{devices.configure({disable:true,name:devices.view().name});send('deviceMessage','')}
+        catch{send('deviceMessage','未能关闭同步，请检查本地存储。')}
+      }else if(value.op==='run'){
+        const current=devices.view();
+        send('deviceMessage','');
+        if(current.enabled&&!current.legacy)void devices.run();
+        else devices.enable({name:current.name}).catch(()=>send('deviceMessage','请先登录个人 Tailscale 账号，再试一次。'));
+      }
+      return;
+    }
     if(action==='collapseRail'){
       railWidth=railWidth===292?56:292;
       resize();
@@ -310,6 +352,14 @@ app.whenReady().then(async()=>{
       });return;
     }
     if(action==='openLogs'){if(!test)shell.openPath(path.join(__dirname,'../gateway/logs'));return}
+    if(action==='copyLocalAddress'){
+      try{
+        const url=require('./device-sync.cjs').origin(value);
+        if(!test)clipboard.writeText(url);
+        send('deviceMessage','已复制本机 HTTPS 根地址，请填到另一台电脑的「其他设备地址」。');
+      }catch{send('deviceMessage','未获取有效的 Tailscale 地址。')}
+      return;
+    }
     if(action==='copyEndpoint'){
       let url;try{url=require('./connection-settings/index.cjs').normalizeUrl(value)}catch{return send('notice','请检查地址。')}
       if(url&&!test)clipboard.writeText(url+'/v1/catalog');
@@ -417,6 +467,7 @@ app.whenReady().then(async()=>{
   const issues=installLocal?await projects.installLocal():[];
   await win.loadFile(path.join(__dirname,'panel.html'));
   projects.sync();
+  refreshDevices();devices?.start();
   if(issues.length)send('notice','本地 MCP 未能注册，请检查服务配置或同名冲突：'+issues.join('、'));
   const load=web.loadURL(test?'about:blank':'https://muse.ai/').catch(e=>console.log(e.message));
   if(receipts)load.then(()=>receipts.recover(projects.routes()));
@@ -486,7 +537,14 @@ app.whenReady().then(async()=>{
         projects.current().history=[{name:'fixture',state:'saved',at:Date.now()}];
         projects.sync();
       }else{
-      await require('./mode-smoke.cjs')(ui,token,base,projects.current().root);
+      await require('./mode-smoke.cjs')(ui,token,base,projects.current().root,async key=>{
+        const id=projects.current().key;
+        worker.send({decision:{projectKey:id,[key]:true}});
+        if(key==='revokePython'){
+          for(let i=0;i<120&&pythonGrants.has(id);i++)await new Promise(r=>setTimeout(r,50));
+          if(pythonGrants.has(id))throw Error('Python grant still active');
+        }
+      });
       await require('./word-smoke.cjs')(ui,token,projects.current().root,base);
       await ui("document.getElementById('library').click()");
       await new Promise(resolve=>setTimeout(resolve,250));

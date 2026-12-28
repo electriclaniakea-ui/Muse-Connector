@@ -1,0 +1,36 @@
+const {app,BrowserWindow,ipcMain}=require('electron');
+const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
+app.setPath('userData',fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mc-ui-')));
+app.disableHardwareAcceleration();
+app.whenReady().then(async()=>{
+ const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,preload:path.join(__dirname,'panel.cjs')}});
+ const web=win.webContents;
+ web.on('console-message',(_,l,m)=>{if(l>=2)console.log(m)});
+ web.on('preload-error',(_,p,e)=>console.error(e));
+ const send=(kind,data)=>web.send('update',{kind,data});
+ const id='1'.repeat(32),key='p123456789abc';
+ const device={name:'PC',id:'2'.repeat(32),enabled:true,peers:[],status:'ready',devices:[{name:'Laptop',id}],projects:[{name:'Shared',key,locations:[{deviceId:id,folders:['D:\\remote']}]}]};
+ const projects=require('./projects.cjs')({test:true,win,web,send,stop:async()=>{},devices:{publish(){},view:()=>device}});
+ const ui=s=>web.executeJavaScript(s);
+ let save;
+ ipcMain.on('action',(_,a,v)=>{
+   if(a==='library')send('library',v);
+   if(a==='saveProject')save=v;
+ });
+ await win.loadFile(path.join(__dirname,'panel.html'));
+ projects.sync();send('devices',device);send('library','devices');
+ assert.match(await ui("document.querySelector('#deviceList').textContent"),/Laptop/);
+ await ui("document.querySelector('#projects [data-remote-project]').click()");
+ await new Promise(r=>setTimeout(r,120));
+ assert.equal(await ui("document.querySelector('#projectName').value"),'Shared');
+ await projects.change('pickFolders');
+ await ui("document.querySelector('#saveProject').click()");
+ await new Promise(r=>setTimeout(r,120));
+ assert.equal(save.join,key);
+ await projects.change('saveProject',save);
+ assert.equal(projects.current().key,key);
+ assert.equal(projects.current().mode,'ask');
+ assert(!projects.current().folders.includes('D:\\remote'));
+ console.log('device UI and local folder binding OK');projects.dispose();win.destroy();app.exit(0);
+}).catch(e=>{console.error(e);app.exit(1)});
+setTimeout(()=>app.exit(2),18000);
