@@ -12,7 +12,7 @@
 
 ## What changed in 2.1
 
-- Open Settings → Devices and sync to discover your own Tailscale computers. Names save automatically. Enabling sync lets authenticated Muse clients read and cache project names and folder paths. Files and permissions stay local. Multi-device calls require a target device ID.
+- Open Settings → Devices and sync to discover your own Tailscale computers. Names save automatically. Enabling sync lets authenticated Muse clients read and cache project names, folder paths and side chat titles and identifiers. Files and permissions stay local. Multi-device calls require a target device ID.
 - Drag the divider between projects and side chats. Double-click to reset its height.
 
 ## Changes in 2.0
@@ -219,7 +219,7 @@ Muse Connector 为 Muse 提供本地执行环境。你在桌面端选好项目�
 ## 2.1 新功能
 
 - 设置顺序为项目、设备与同步、连接、Skills、MCP、外观、日志、协作说明。侧栏的项目与旁聊分隔线支持拖动，双击恢复默认高度。
-- [启用多设备同步](docs/multi-device.md)后，同一 Tailscale 个人账号下的电脑可共享项目名和目录路径，已鉴权的 Muse 可保存目录副本。工具调用需携带目标设备 ID，文件和权限保留在本机。
+- [启用多设备同步](docs/multi-device.md)后，同一 Tailscale 个人账号下的电脑可共享项目名、目录路径、旁聊标题和会话标识，已鉴权的 Muse 可保存目录副本。工具调用需携带目标设备 ID，文件和权限保留在本机。
 
 ## 2.0 新功能
 

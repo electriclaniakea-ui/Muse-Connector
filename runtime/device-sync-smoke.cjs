@@ -223,3 +223,127 @@ test('automatic and manual sync, cloud default, offline rename, account switch a
   assert.equal(restored.view().cloud,false);
   await assert.rejects(restored.serve(request));
 });
+
+test('workspace: merge only default inboxes, browse and open original threads without local grants',async t=>{
+  const dir=folder(t),remoteDir=folder(t);
+  const electron=require.resolve('electron');
+  require.cache[electron]={loaded:true,exports:{app:{getPath:()=>dir}}};
+  t.after(()=>{delete require.cache[electron]});
+  const a=create(remoteDir,vault,()=>{}),b=create(dir,vault,()=>{},async(_,packet)=>a.receive(packet));
+  let last,opened='',stops=0;
+  let matches=true;
+  const store=require('./projects.cjs')({test:true,devices:b,web:{
+    loadURL:async url=>{opened=url},getURL:()=>opened||'https://muse.ai/',
+    executeJavaScriptInIsolatedWorld:async()=>{if(!matches)return false;opened='https://muse.ai/thread/22222222-1234-4123-a123-123456789abc';return true}
+  },
+    send:(kind,v)=>{if(kind==='model')last=v},stop:async()=>{stops++}});
+  t.after(()=>{store.dispose();a.close();b.close()});
+  const original=store.current(),localKey=original.key;
+  const id='12345678-1234-4123-a123-123456789abc',connectorId='c0123456789abcdef';
+  const linked={title:'Continue project',id:'local:'+connectorId,connectorId,receipt:{target:id,nonce:'private-nonce'}};
+  const other={name:'Muse-Inbox',key:'pa01234567890',folders:['C:\\Users\\B\\AppData\\Roaming\\MuseConnectorReleaseDesktop\\Muse-Inbox'],threads:['Old favorite']};
+  const ordinary={name:'Muse-Inbox',key:'pb01234567890',folders:['E:\\work\\Muse-Inbox']};
+  const work={...project,threadLinks:[linked],threads:[linked.title]};
+  const legacy={id:'local:c1111111111111111',connectorId:'c1111111111111111',title:'Legacy'};
+  original.threadLinks=[legacy];
+  a.publish([work,other,ordinary]);a.configure({name:'A',peers:''});
+  store.sync();b.configure({name:'B',peers:endpoint,code:a.code()});
+  await new Promise(setImmediate);store.present();
+  matches=false;
+  await store.change('openLink',{key:localKey,id:legacy.id});
+  assert.equal(legacy.resolvedId,undefined);
+  matches=true;
+  await store.change('openLink',{key:localKey,id:legacy.id});
+  assert.equal(legacy.resolvedId,'22222222-1234-4123-a123-123456789abc');
+  await b.run();
+  assert.ok(a.view().projects.find(x=>x.locations.length===2).chats.some(x=>x.id===legacy.resolvedId));
+  assert.equal(last.projects.length,3);
+  assert.equal(last.projects[0].locations.length,2);
+  assert.equal(last.projects[0].sharedChats[0].title,'Old favorite');
+  assert.equal(last.projects[0].key,localKey);
+  assert.equal(last.projects.find(p=>p.key===ordinary.key).locations.length,1);
+  assert(!JSON.stringify(b.view()).includes('private-nonce'));
+  await store.change('select',project.key);
+  const visible=last.projects[last.active];
+  assert.equal(visible.key,project.key);
+  assert.deepEqual(visible.folders,[]);
+  assert.deepEqual(visible.grants,{});
+  assert.equal(visible.sharedChats.length,1);
+  assert.equal(visible.sharedChats[0].id,id);
+  assert.equal(store.current(),original);
+  assert.deepEqual(store.routes(),[original]);
+  await store.change('openShared',{key:project.key,...visible.sharedChats[0]});
+  assert.equal(opened,'https://muse.ai/thread/'+id);
+  assert.equal(stops,0);
+  await store.change('mode','all');
+  assert.equal(original.mode,'smart');
+  const restart=create(dir,vault,()=>{});
+  assert.deepEqual(restart.view().projects,b.view().projects);restart.close();
+  const extra={title:'More',id:'87654321-1234-4123-a123-123456789abc',connectorId:'cfedcba9876543210'};
+  b.bookmark(project.key,extra);
+  store.sync();await b.run();
+  assert.equal(a.view().projects.find(x=>x.key===project.key).chats.length,2);
+  b.bookmark(project.key,extra,true);await b.run();
+  assert.equal(a.view().projects.find(x=>x.key===project.key).chats.length,1);
+  a.publish([other,ordinary]);await b.run();store.present();
+  assert.equal(last.projects[last.active].key,localKey);
+  assert(!last.projects.some(x=>x.key===project.key));
+  assert.equal(stops,0);
+});
+test('workspace: reject non-Muse IDs, and migrate the two old inbox path layouts',()=>{
+  const {validate,index}=require('./device-sync.cjs');
+  const rows=['D:\\dev\\Muse Connector\\Muse-Inbox','C:\\Users\\B\\AppData\\Roaming\\MuseConnectorReleaseDesktop\\Muse-Inbox'].map((root,i)=>({
+    id:String(i).repeat(32),name:'PC'+i,seq:1,projects:[{name:'Muse-Inbox',key:'p'+String(i+1).repeat(12),folders:[root],stamp:1}]}));
+  const all=index(validate(rows));
+  assert.equal(all.length,1);
+  assert.equal(all[0].locations.length,2);
+  rows[0].projects[0].links=[{id:'https://example.org',title:'bad',connectorId:'c0123456789abcdef'}];
+  assert.throws(()=>validate(rows));
+});
+
+test('sidebar selects a folderless project, displays its chat and dispatches open instead of create',()=>{
+  const vm=require('node:vm'),nodes=new Map(),events=[];
+  class Element{
+    constructor(){this.dataset={};this.children=[];this.value='';this.style={};this.classList={remove(){},toggle(){},add(){}}}
+    append(...items){this.children.push(...items)}
+    replaceChildren(...items){this.children=items}
+    querySelectorAll(){return []}
+    querySelector(){return new Element()}
+    closest(){return new Element()}
+    contains(){return false}
+    setAttribute(k,v){this[k]=v}
+    addEventListener(){}
+    cloneNode(){return new Element()}
+    focus(){}
+  }
+  const get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id)};
+  const document=Object.assign(new Element(),{getElementById:get,documentElement:new Element(),createElement:()=>new Element()});
+  let update;
+  const ipcRenderer={on:(name,fn)=>{if(name==='update')update=fn},send:(_,a,v)=>events.push([a,v])};
+  const window={addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')fn()}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'panel.cjs'),'utf8'),{
+    require:()=>({ipcRenderer}),window,document,ResizeObserver:class{observe(){}},setTimeout,clearTimeout
+  });
+  const chat={title:'Old chat',deviceId:'1'.repeat(32),id:'12345678-1234-4123-a123-123456789abc'};
+  const item={key:project.key,name:'Shared',root:'',threads:[],threadLinks:[],folders:[],enabled:[],servers:[],
+    mode:'ask',folderless:true,locations:[{deviceId:chat.deviceId,folders:['D:\\code']}],sharedChats:[chat]};
+  const model={catalog:[],active:0,available:[],projects:[{...item,folderless:false,name:'Local',key:'p000000000001',sharedChats:[]},item]};
+  update(null,{kind:'model',data:model});
+  update(null,{kind:'devices',data:{devices:[{id:chat.deviceId,name:'A'}],enabled:true,projects:[item]}});
+  events.length=0;
+  const button=get('projects').children[1];
+  assert.equal(button.children[1].textContent,'Shared');
+  assert.equal(button.children[2].textContent,'1 个目录');
+  button.onclick();
+  assert.deepEqual(events[0],['switchProject',project.key]);
+  update(null,{kind:'model',data:{...model,active:1}});
+  assert.equal(get('projects').children[1]['aria-current'],'true');
+  const link=get('pinned').children[0].children[0];
+  assert.equal(link.textContent,chat.title);
+  link.onclick();
+  assert.equal(events[1][0],'openShared');
+  assert.equal(events[1][1].id,chat.id);
+  assert.equal(get('saveProject').hidden,true);
+  assert.equal(get('otherFolders').children.length,1);
+  assert.ok(!events.some(([a])=>a==='saveProject'||a==='library'));
+});

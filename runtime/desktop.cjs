@@ -19,7 +19,9 @@ function deviceInfo(){
 function refreshDevices(merged=false){
   if(!devices)return;
   if(merged)projects?.applyNames(devices.view().projects);
-  send('devices',devices.view());
+  const snapshot=devices.view();
+  send('devices',snapshot);
+  if(merged||!snapshot.enabled)projects?.present();
   if(worker?.connected&&!worker.stopping)worker.send({deviceState:deviceInfo()});
 }
 const online=new Set(),pythonGrants=new Set();
@@ -265,7 +267,9 @@ app.whenReady().then(async()=>{
   }});
   if(!test&&!checking)receipts=require('./route-receipt.cjs').create({
     find:projects.find,persist:projects.persist,resolveTitle:projects.resolveTitle,
-    notify:()=>send('routeStatuses',projects.current()?.threadLinks||[]),
+    notify:()=>{
+      try{projects.refreshLinks()}catch{send('notice','旁聊同步暂时不可用。')}
+    },
     open(){
       const view=new BrowserWindow({show:false,width:1440,height:900,skipTaskbar:true,webPreferences:{session:remote,backgroundThrottling:false,nodeIntegration:false,contextIsolation:true,sandbox:true}});
       view.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -281,7 +285,7 @@ app.whenReady().then(async()=>{
       const registration=await projects.change(action,value);
       // Route delivery is independent of the local gateway's availability.
       if((action==='registerThread'||action==='addThread')&&registration)receipts?.enqueue(registration.key,registration.link);
-      if(worker&&!worker.stopping&&projects.usesLinks()&&['registerThread','addThread','unlinkThread'].includes(action)){
+      if(worker&&!worker.stopping&&!projects.selectedProject()?.folderless&&projects.usesLinks()&&['registerThread','addThread','unlinkThread'].includes(action)){
         const routes=projects.routes().map(projects.config);
         await updateWorker(worker,'bindings',{project:routes.map(({key,connectorIds,connectorRoutes})=>({key,connectorIds,connectorRoutes}))});
         for(const key of [...online])if(!routes.some(r=>r.key===key))await disable(projects.find(key));
@@ -423,7 +427,7 @@ app.whenReady().then(async()=>{
       change(action,value).catch(()=>send('notice','未保存。请核对 JSON、程序路径、环境变量、工具清单与服务可用性。')).finally(()=>{send('mcpDone',true);complete()});
       return;
     }
-    if(libraryOpen&&!reviewing&&['scan','openThread','openLink','previewThread'].includes(action)){
+    if(libraryOpen&&!reviewing&&['scan','openThread','openLink','openShared','previewThread'].includes(action)){
       libraryOpen=false;chat.setVisible(true);send('library',false);
     }
     if(action==='scan'){
@@ -434,7 +438,7 @@ app.whenReady().then(async()=>{
       busy=true;
       change(action,value).catch(e=>send(action==='saveProject'?'saveError':'notice',e.message)).finally(complete);return;
     }
-    if(['addThread','previewThread','registerThread','openLink','unlinkThread'].includes(action)){
+    if(['addThread','previewThread','registerThread','openLink','openShared','removeBookmark','unlinkThread'].includes(action)){
       busy=true;
       change(action,value).catch(()=>send(action==='addThread'?'threadError':'threadNotice','旁聊操作失败，请刷新列表后重试。')).finally(complete);
       return;
@@ -451,12 +455,14 @@ app.whenReady().then(async()=>{
       return;
     }
     if(action==='copyConnectorId'){
-      const item=projects.current()?.threadLinks?.find(t=>t.connectorId===value);
+      const selected=projects.selectedProject();
+      const item=[...selected?.threadLinks||[],...selected?.sharedChats||[]].find(t=>t.connectorId===value);
       if(item){if(!test)clipboard.writeText(item.connectorId);send('threadNotice','已复制关联编号，交给 Muse 记住即可。')}
       return;
     }
     // Sidebar navigation updates project context without changing the visible page.
     if(action==='switchProject'){
+      if(libraryOpen&&!reviewing){libraryOpen=false;chat.setVisible(true);send('library',false)}
       busy=true;
       change('select',value).catch(()=>send('notice','项目切换失败，请重试。')).finally(complete);
       return;
@@ -464,7 +470,7 @@ app.whenReady().then(async()=>{
     if(['remove','select','folder','setting','mode','pin','manual','unpin','openThread'].includes(action)){
       busy=true;
 
-      change(action,value).then(()=>{if(['select','remove'].includes(action)){libraryOpen=true;chat.setVisible(false);send('library',projects.current()?'project':'new')}}).catch(()=>send(['pin','scan','openThread'].includes(action)?'threadNotice':'notice','操作未完成，请确认网页已加载并展开旁聊后重试。')).finally(complete);
+      change(action,value).then(()=>{if(['select','remove'].includes(action)){libraryOpen=true;chat.setVisible(false);send('library',projects.selectedProject()?'project':'new')}}).catch(()=>send(['pin','scan','openThread'].includes(action)?'threadNotice':'notice','操作未完成，请确认网页已加载并展开旁聊后重试。')).finally(complete);
       return;
     }
     if((action==='copy'||action==='copyManual')&&!test){

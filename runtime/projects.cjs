@@ -16,7 +16,8 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
  const options={manual:require('./guide.cjs').manual,demo:{id:'demo',type:'stdio',command:path.join(process.env.ProgramFiles,'nodejs','node.exe'),args:[path.join(__dirname,'mcp-demo.mjs')]},available};
  const file=path.join(app.getPath('userData'),'projects.json');
  const make=root=>({root,grants:{},mode:'smart',threads:[],enabled:available.filter(s=>s.source==='内置'&&s.name!=='sales-check').map(s=>s.name)});
- let model={active:0,projects:[make(path.join(__dirname,'../Muse-Inbox'))]};
+ const defaultRoot=path.join(__dirname,'../Muse-Inbox');
+ let model={active:0,projects:[{...make(defaultRoot),inbox:true}]};
  const modes=['all','smart','ask','read'];
  if(!test&&fs.existsSync(file))model=JSON.parse(fs.readFileSync(file,'utf8'));
  model=require('./catalog-migration/index.cjs').migrate(model);
@@ -33,6 +34,7 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
    if(!/^p[a-f0-9]{12}$/.test(p.key)||find(p.key)!==p)p.key='p'+require('node:crypto').randomBytes(6).toString('hex');
  }
  model.projects.forEach(identify);
+ for(const p of model.projects)if(p.root===defaultRoot)p.inbox=true;
  registry.migrate(model.projects);
  for(const p of model.projects)for(const t of registry.links(p))if(t.receipt?.state==='queued')t.receipt.state='unavailable';
  const linked=()=>model.projects.filter(p=>registry.links(p).length);
@@ -62,10 +64,51 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
    p.events=[{t,status,ms,reason:String(reason||'').slice(0,100),path:String(route||'').split('?')[0].slice(0,100)},...(p.events||[])].slice(0,100);
    if(!timer)timer=setTimeout(()=>{timer=null;persist()},750);
  };
+ // The active workspace view is independent of the local worker and its grants.
+ let browsing=null;
+ function workspace(){
+   const device=devices?.view?.();
+   const list=model.projects.map(p=>({...p,servers:servers(p)}));
+   if(device?.enabled)for(const item of device.projects){
+     const here=item.locations.find(l=>l.deviceId===device.id);
+     const localKey=here?.projectKey||item.key;
+     let p=list.find(x=>x.key===localKey);
+     if(!p){
+       p={key:item.key,name:item.name,folderless:true,root:'',folders:[],threads:[],threadLinks:[],
+         enabled:[],servers:[],mode:'ask',grants:{}};
+       list.push(p);
+     }
+     p.workspaceKey=item.key;
+     p.locations=item.locations;
+     p.sharedChats=[];
+     const seen=new Set();
+     for(const t of p.threadLinks||[]){
+       seen.add(t.id);seen.add(t.connectorId);
+       if(t.receipt?.target||t.resolvedId)seen.add(t.receipt?.target||t.resolvedId);
+     }
+     for(const t of item.chats||[]){
+       if(!p.folderless&&t.deviceId===device.id&&!p.bookmarks?.some(x=>x.id===t.id))continue;
+       if(t.id&&(seen.has(t.id)||seen.has(t.connectorId)))continue;
+       if(!t.id&&(seen.has('title:'+t.title)||p.threads.includes(t.title)||p.threadLinks?.some(l=>l.title===t.title)))continue;
+       if(t.id)seen.add(t.id);
+       if(t.connectorId)seen.add(t.connectorId);
+       seen.add('title:'+t.title);
+       p.sharedChats.push({...t,own:t.deviceId===device.id});
+     }
+   }
+   const selected=list.findIndex(x=>x.key===browsing);
+   if(selected<0||!list[selected].folderless)browsing=null;
+   return {projects:list,active:browsing?selected:model.active};
+ }
+ function present(){send('model',{...model,...options,...workspace()})}
+ function selectedProject(){
+   const view=workspace();
+   return view.projects[view.active];
+ }
  const sync=()=>{
    persist();
    try{devices?.publish(model.projects)}catch{send('notice','设备目录未更新，请检查同步配置和存储空间。')}
-   send('model',{...model,...options,projects:model.projects.map(p=>({...p,servers:servers(p)}))});
+   present();
  };
  async function threads(title,source=web){
    const webPage=source;
@@ -157,6 +200,56 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
  }
  async function change(action,value){
    const p=current();
+   if(action==='select'){
+     const view=workspace();
+     const item=typeof value==='string'?view.projects.find(x=>x.key===value):view.projects[value];
+     if(!item)return;
+     preview=selection=null;
+     browsing=item.folderless?item.key:null;
+     if(!browsing)model.active=model.projects.findIndex(x=>x.key===item.key);
+     present();return;
+   }
+   if(action==='openShared'||action==='removeBookmark'){
+     const item=selectedProject();
+     const chat=item?.sharedChats?.find(t=>t.id===value?.id&&t.title===value?.title&&t.deviceId===value?.deviceId);
+     if(!chat||item.key!==value.key)return send('threadNotice','旁聊已变更，请重新选择。');
+     if(action==='removeBookmark'){
+       if(chat.own&&item.folderless)devices.bookmark(item.key,chat,true);
+       else if(chat.own&&p?.key===item.key&&p.bookmarks){
+         p.bookmarks=p.bookmarks.filter(t=>t.id!==chat.id);sync();
+       }
+       return;
+     }
+     if(chat.id&&!chat.id.startsWith('local:')&&registry.pageId('https://muse.ai/thread/'+chat.id)===chat.id)
+       await web.loadURL('https://muse.ai/thread/'+chat.id);
+     else if(await threads(chat.title)!==true)send('threadNotice','未找到唯一同名旁聊，请在原设备核对会话链接。');
+     return;
+   }
+   if(browsing&&(action==='scan'||action==='addThread')){
+     const item=selectedProject();
+     if(!item?.folderless||value.key!==item.key)throw Error('项目已切换');
+     if(action==='scan'){
+       const ticket=selection={key:item.key,request:value.request,items:[]};
+       const names=await threads();
+       if(selection!==ticket||browsing!==item.key)return;
+       ticket.items=[...new Set(names)].map(title=>{
+         const known=item.sharedChats.some(t=>t.title===title),ambiguous=names.filter(n=>n===title).length>1;
+         return {title,disabled:known||ambiguous,hint:known?'已添加':ambiguous?'请先区分同名旁聊':''};
+       });
+       send('threads',{...ticket,loaded:!!names.length});return;
+     }
+     const choice=selection?.items[value.index];
+     if(!choice||choice.disabled||selection.key!==item.key||selection.request!==value.request)throw Error('旁聊已变化');
+     selection=null;
+     const before=registry.pageId(web.getURL());
+     if(!await resolveTitle(web,choice.title)||browsing!==item.key)throw Error('无法确认旁聊');
+     const id=registry.pageId(web.getURL());
+     if(!id||id===before)throw Error('无法确认旁聊');
+     devices.bookmark(item.key,{title:choice.title,id});
+     present();send('threadAdded',{key:item.key,title:choice.title});return;
+   }
+   if(browsing&&(['mode','setting','remove','openThread','unlinkThread','openLink','pin','manual','unpin','folder','previewThread','registerThread','mcpEnable','mcpDisable'].includes(action)||
+      (action==='saveProject'&&!value.create)))return;
    if(action==='mcpScan'||action==='mcpRescan'){
      if(action==='mcpScan'){
        const pick=test?{filePaths:[p.root]}:await dialog.showOpenDialog(win,{title:'选择 MCP 服务或集合目录',properties:['openDirectory','multiSelections']});
@@ -267,14 +360,28 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
      const item=registry.links(p).find(x=>x.id===value?.id);
      if(!item||value.key!==p.key)return;
      if(action==='openLink'){
-       if(item.id.startsWith('local:')){
-         if(await threads(item.title)!==true)send('threadNotice','请核对旁聊标题或登记完整链接，原编号仍可使用。');
+       const target=item.receipt?.target||item.resolvedId;
+       if(target&&registry.pageId('https://muse.ai/thread/'+target)===target){
+         await web.loadURL('https://muse.ai/thread/'+target);
+       }else if(item.id.startsWith('local:')){
+         const before=registry.pageId(web.getURL());
+         if(await threads(item.title)!==true)return send('threadNotice','请核对旁聊标题或登记完整链接，原编号仍可使用。');
+         // Only remember a verified navigation. A stale open page is not proof of identity.
+         for(let i=0;i<20;i++){
+           const next=registry.pageId(web.getURL());
+           if(next&&next!==before){
+             if(registry.links(p).includes(item)){item.resolvedId=next;sync()}
+             break;
+           }
+           await new Promise(resolve=>setTimeout(resolve,100));
+         }
        }else await web.loadURL('https://muse.ai/thread/'+item.id);
      }
      else{p.threadLinks=registry.links(p).filter(x=>x.id!==item.id);sync()}
      return;
    }
    if(action==='scan'){
+     if(value?.key&&value.key!==p.key)return;
      const ticket=selection={key:p.key,request:value?.request,items:[]};
      let names=[];
      try{names=await threads()}catch{}
@@ -338,7 +445,15 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
        next.key=shared.key;
        next.mode='ask';
      }else if(create)identify(next);else if(changed)await stop(p);
-     if(create)model.active=model.projects.push(next)-1;
+     if(create){
+       browsing=null;
+       if(value.join){
+         const v=devices.view();
+         next.bookmarks=(v.projects.find(x=>x.key===value.join)?.chats||[])
+           .filter(t=>t.deviceId===v.id&&t.id).map(({title,id})=>({title,id}));
+       }
+       model.active=model.projects.push(next)-1;
+     }
      else {
        if(next.root!==p.root)p.grants={};
        Object.assign(p,{name:next.name,root:next.root,folders:next.folders});
@@ -386,9 +501,8 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
        send('notice','已更新本项目的 MCP 授权。');
      }
    }
-   if(['select','remove','setting','mode'].includes(action)){
+   if(['remove','setting','mode'].includes(action)){
      if((action==='remove'&&value===model.active)||(action==='mode'&&modes.includes(value)&&p.mode!==value))await stop(p);
-     if(action==='select'&&model.projects[value])model.active=value;
      if(action==='remove'&&value===model.active){
        model.projects.splice(model.active,1);
        model.active=Math.min(model.active,model.projects.length-1);
@@ -423,9 +537,10 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
    return false;
  }
  function applyNames(shared){
+   const localId=devices?.view?.().id;
    let changed=false;
    for(const item of shared){
-     const p=find(item.key);
+     const p=find(item.locations?.find(l=>l.deviceId===localId)?.projectKey||item.key);
      if(!p||p.name===item.name)continue;
      if(model.projects.some(other=>other!==p&&other.name.toLowerCase()===item.name.toLowerCase())){
        send('notice','共享项目名称冲突，保留本机名称。');continue;
@@ -434,5 +549,5 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
    }
    if(changed)sync();
  }
- return {applyNames,resolveTitle,routes,usesLinks:()=>!!model.useLinks,remember,find,config,installLocal,updateSources,customSkills:sources.approved,dispose:()=>{unwatch();sources.close()},change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
+ return {refreshLinks:()=>{devices?.publish(model.projects);present()},workspace,present,selectedProject,applyNames,resolveTitle,routes,usesLinks:()=>!!model.useLinks,remember,find,config,installLocal,updateSources,customSkills:sources.approved,dispose:()=>{unwatch();sources.close()},change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
 };

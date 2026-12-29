@@ -439,7 +439,7 @@ html.dragSplit,html.dragSplit *{cursor:row-resize!important;user-select:none!imp
 <div data-page="project"><div id="globalProjects"><div class="row"><h2>所有项目</h2><button id="newGlobal">＋ 新建项目</button></div><p>选择项目以管理目录、技能和 MCP 授权。切换只改变查看的项目。同一旁聊可关联多个项目，项目审批分别生效。</p><div id="projectIndex"></div></div><div id="projectEditor">
 <label class="field">项目名称<input id="projectName" maxlength="60" placeholder="例如　研究资料整理"></label>
 <div class="row"><h3>工作文件夹 <span id="folderCount"></span></h3><button id="pickFolders">＋ 添加文件夹</button></div>
-<div id="folderList"></div><div id="otherFolders"></div><p>目录变更自动保存，会停止旧目录的任务。第一个是主目录，Muse 可按编号访问本项目的其他目录。更换主目录会重置 MCP 工具授权。终端、项目 Python 和第三方服务仍使用本机用户权限。</p>
+<div id="folderList"></div><div id="otherFolders"></div><p id="folderHelp">目录变更自动保存，会停止旧目录的任务。第一个是主目录，Muse 可按编号访问本项目的其他目录。更换主目录会重置 MCP 工具授权。终端、项目 Python 和第三方服务仍使用本机用户权限。</p>
 <div class="actions"><small id="savedHint">修改后自动保存</small><button id="saveProject">创建项目</button> <button id="resetProject">取消</button></div>
 <div id="overview"><p id="path"></p><div class="actions"><button id="folder">打开目录</button> <button id="remove" title="仅移除项目记录，不删除文件">删除项目</button></div><div id="deleteBox" hidden><p id="deleteMessage"></p><button id="deleteYes">确认删除项目</button> <button id="deleteNo">取消</button></div>
 <details open><summary>已启用的 Skills 与 MCP</summary><p id="counts"></p><div id="enabledList"></div><button data-tab="skills">管理 Skills</button> <button data-tab="mcp">管理 MCP</button></details>

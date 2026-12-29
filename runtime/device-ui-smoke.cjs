@@ -9,22 +9,29 @@ app.whenReady().then(async()=>{
  web.on('preload-error',(_,p,e)=>console.error(e));
  const send=(kind,data)=>web.send('update',{kind,data});
  const id='1'.repeat(32),key='p123456789abc';
- const device={name:'PC',id:'2'.repeat(32),enabled:true,peers:[],status:'ready',devices:[{name:'Laptop',id}],projects:[{name:'Shared',key,locations:[{deviceId:id,folders:['D:\\remote']}]}]};
+ const device={name:'PC',id:'2'.repeat(32),enabled:true,peers:[],status:'ready',devices:[{name:'Laptop',id}],projects:[{name:'Shared',key,chats:[{title:'Resume',id:'12345678-1234-4123-a123-123456789abc',deviceId:id}],locations:[{deviceId:id,folders:['D:\\remote']}]}]};
  const projects=require('./projects.cjs')({test:true,win,web,send,stop:async()=>{},devices:{publish(){},view:()=>device}});
  const ui=s=>web.executeJavaScript(s);
  let save;
  ipcMain.on('action',(_,a,v)=>{
    if(a==='library')send('library',v);
+   if(a==='switchProject'){void projects.change('select',v);send('library',false)}
    if(a==='saveProject')save=v;
  });
  await win.loadFile(path.join(__dirname,'panel.html'));
  projects.sync();send('devices',device);send('library','devices');
  assert.match(await ui("document.querySelector('#deviceList').textContent"),/Laptop/);
- await ui("document.querySelector('#projects [data-remote-project]').click()");
+ await ui("Array.from(document.querySelectorAll('#projects .project')).find(el=>el.textContent.includes('Shared')).click()");
+ await new Promise(r=>setTimeout(r,120));
+ assert.equal(await ui("document.querySelector('#libraryPage').hidden"),true);
+ assert.equal(await ui("document.querySelector('#projects .chosen span').textContent"),'Shared');
+ assert.match(await ui("document.querySelector('#pinned').textContent"),/Resume/);
+ assert.notEqual(projects.current().key,key);
+ send('library','project');
  await new Promise(r=>setTimeout(r,120));
  assert.equal(await ui("document.querySelector('#projectName').value"),'Shared');
  await projects.change('pickFolders');
- await ui("document.querySelector('#saveProject').click()");
+ assert.equal(await ui("document.querySelector('#saveProject').hidden"),true);
  await new Promise(r=>setTimeout(r,120));
  assert.equal(save.join,key);
  await projects.change('saveProject',save);

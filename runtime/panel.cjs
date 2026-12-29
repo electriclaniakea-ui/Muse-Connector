@@ -67,6 +67,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   };
   $('cancel').onclick=()=>{$('picker').hidden=true;$('feedback').textContent=''};
   let probeTimer,probe;
+  function folderTotal(p){return p.locations?.reduce((n,l)=>n+l.folders.length,0)??p.folders.length}
   function drawLinks(p){
       $('pinned').replaceChildren(...p.threads.filter(name=>!p.threadLinks?.some(t=>t.title===name)).map(name=>{
         const row=document.createElement('div');row.className='row';
@@ -94,6 +95,17 @@ window.addEventListener('DOMContentLoaded',()=>{
         }
         $('pinned').append(row,status);
       }
+      for(const t of p.sharedChats||[]){
+        const row=document.createElement('div');
+        row.className='row';
+        const target={key:p.key,id:t.id,title:t.title,deviceId:t.deviceId};
+        const open=button(t.title,'openShared',target);
+        open.title=t.title+' · '+(device?.devices.find(d=>d.id===t.deviceId)?.name||'共享旁聊');
+        row.append(open);
+        if(t.connectorId)row.append(button('复制编号','copyConnectorId',t.connectorId));
+        if(t.own)row.append(button('×','removeBookmark',target));
+        $('pinned').append(row);
+      }
   }
   let request=0,items=[],adding=false;
   function filterThreads(){
@@ -118,7 +130,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     $('threadSearch').focus();
     $('confirmAdd').disabled=true;
     $('pickStatus').textContent='正在读取旁聊…';
-    action('scan',{request:++request});
+    action('scan',{key:current().key,request:++request});
   };
   $('confirmAdd').onclick=()=>{
     const input=$('choices').querySelector('input:checked');
@@ -207,7 +219,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   const buttonLocal=(label,fn)=>{
     const el=document.createElement('button');el.textContent=label;el.onclick=fn;return el;
   };
-  let device,join=null,confirmOff=0,renameTimer,manualSeq=0,manualNode='',requestedSync=false;
+  let device,confirmOff=0,renameTimer,manualSeq=0,manualNode='',requestedSync=false;
   const deviceAction=(op,extra={})=>action('devices',{op,...extra});
   function deviceForm(){
     if(!device)return;
@@ -290,26 +302,17 @@ window.addEventListener('DOMContentLoaded',()=>{
   }
   function drawShared(){
     if(!device||!model)return;
-    for(const el of document.querySelectorAll('[data-remote-project]'))el.remove();
     renderDevices();$('otherFolders').replaceChildren();
-    if(!model.projects.length)$('projects').textContent=device.enabled&&device.projects.length?'':'暂无项目';
-    if(!device.enabled)return;
-    for(const item of device.projects){
-      if(item.key===(creating?join?.key:current().key))locations(item,$('otherFolders'),true);
-      if(model.projects.some(p=>p.key===item.key))continue;
-      for(const host of ['projects','projectIndex']){
-        const el=buttonLocal(item.name+' · 远端',()=>{join=item;action('library','new')});
-        el.dataset.remoteProject=item.key;el.className='project';
-        el.title='查看所属设备和目录';$(host).append(el);
-      }
-    }
+    if(!device.enabled||creating)return;
+    const item=device.projects.find(x=>x.key===(current().workspaceKey||current().key));
+    if(item)locations(item,$('otherFolders'),true);
   }
   function drawFolders(){
-    $('folderCount').textContent=folders.length+' / 10';
+    $('folderCount').textContent=!creating&&current().folderless?folderTotal(current())+' 个目录':folders.length+' / 10';
     $('pickFolders').disabled=folders.length>=10;
     $('folderList').replaceChildren(...folders.map((folder,i)=>{
       const row=document.createElement('div'),text=document.createElement('span');
-      row.className='row';text.textContent=folder;
+      row.className='row';text.textContent=(device?.enabled?device.name+'（本机） · ':'')+folder;
       row.append(text);
       row.append(buttonLocal('删除',()=>{
         if(!creating&&folders.length===1){$('libMessage').textContent='请先添加新文件夹，再删除最后一个目录。';return}
@@ -321,34 +324,35 @@ window.addEventListener('DOMContentLoaded',()=>{
   function editProject(create){
     creating=create;
     const p=current();
-    if(!create)join=null;
-    $('projectName').readOnly=!!join;
-    $('projectName').value=create?(join?.name||''):p.name;
+    const shared=!create&&!!p.folderless;
+    $('projectName').readOnly=shared;
+    $('projectName').value=create?'':p.name;
+    $('folderHelp').hidden=shared;
+    $('pickFolders').textContent=shared?'＋ 添加本机文件夹':'＋ 添加文件夹';
     drawShared();
     folders=create?[]:[...p.folders];
-    $('overview').hidden=create;
+    $('overview').hidden=create||shared;
     $('saveProject').hidden=$('resetProject').hidden=!create;
-    $('savedHint').hidden=create;
+    $('savedHint').hidden=create||shared;
     $('deleteBox').hidden=true;
     drawFolders();
   }
   function tab(id){
     const create=id==='new';
     if(create)id='project';
-    if(!globalSettings&&!['project','skills','mcp'].includes(id))id='project';
+    if(!globalSettings&&(current().folderless||!['project','skills','mcp'].includes(id)))id='project';
     if(!globalSettings&&id==='project')editProject(create);
     $('libraryPage').classList.toggle('global',globalSettings);
     $('globalProjects').hidden=!globalSettings;
     $('projectEditor').hidden=globalSettings;
-    for(const el of document.querySelectorAll('#tabs [data-tab]'))el.hidden=!globalSettings&&(create||!['project','skills','mcp'].includes(el.dataset.tab));
+    for(const el of document.querySelectorAll('#tabs [data-tab]'))el.hidden=!globalSettings&&(create||current().folderless||!['project','skills','mcp'].includes(el.dataset.tab));
     renderAccess();
     for(const el of document.querySelectorAll('[data-page]'))el.hidden=el.dataset.page!==id;
     for(const el of document.querySelectorAll('[data-tab]'))el.classList.toggle('chosen',el.dataset.tab===id);
     $('pageTitle').textContent=create?'新建项目':({project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明',appearance:'外观',devices:'设备与同步',about:'关于'})[id];
     $('libMessage').textContent='';
     $('settingsContent').scrollTop=0;
-    if(create&&join){$('pageTitle').textContent='项目详情 · '+join.name;$('saveProject').textContent='添加本机目录'}
-    else if(create){$('saveProject').textContent='创建项目';$('projectName').focus()}
+    if(create){$('saveProject').textContent='创建项目';$('projectName').focus()}
     if(globalSettings&&id==='project')$('pageTitle').textContent='项目管理';
     if(id==='about')action('release','show');
     if(id==='devices'){action('networkStatus');deviceForm();drawShared();if(!device)$('deviceMessage').textContent='设备配置不可用，请检查本机数据目录。'}
@@ -359,11 +363,11 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
   }
   for(const el of document.querySelectorAll('[data-tab]'))el.onclick=()=>tab(el.dataset.tab);
-  $('newGlobal').onclick=$('add').onclick=()=>{join=null;action('library','new')};
+  $('newGlobal').onclick=$('add').onclick=()=>action('library','new');
   $('library').onclick=()=>action('library','skills');
   let savingKey='';
   function autoSave(){
-    if(creating||globalSettings||!model?.projects.length||$('projectEditor').hidden||$('libraryPage').hidden)return;
+    if(creating||globalSettings||!model?.projects.length||current().folderless||$('projectEditor').hidden||$('libraryPage').hidden)return;
     const name=$('projectName').value.trim(),p=current();
     if(!name||model.projects.some(item=>item!==p&&item.name.toLowerCase()===name.toLowerCase())){
       $('projectName').value=p.name;
@@ -384,7 +388,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('projectName').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('projectName').blur()};
   $('saveProject').onclick=()=>{
     if(!$('projectName').value.trim()||!folders.length){$('libMessage').textContent='请填写项目名称并添加至少一个文件夹。';return}
-    action('saveProject',{create:creating,join:join?.key,name:$('projectName').value,folders});
+    action('saveProject',{create:creating,name:$('projectName').value,folders});
   };
   $('remove').onclick=()=>{
     $('deleteBox').hidden=false;
@@ -579,6 +583,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     closeMenu();hideHint();
     const menu=$('projectMenu'),rect=el.getBoundingClientRect();
     menuKey=item.key;
+    $('menuDelete').hidden=!!item.folderless;
     $('menuProjectName').textContent=item.name;
     el.classList.add('menuTarget');
     el.setAttribute('aria-expanded','true');
@@ -596,7 +601,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(index<0)return;
     requestedRemoval=deleting?{key:model.projects[index].key,expires:Date.now()+10000}:null;
     if(index===model.active)action('library','project');
-    else action('select',index);
+    else action('select',model.projects[index].key);
   }
   $('menuDetails').onclick=()=>useProjectMenu(false);
   $('menuDelete').onclick=()=>useProjectMenu(true);
@@ -905,6 +910,10 @@ window.addEventListener('DOMContentLoaded',()=>{
       return;
     }
     if(kind==='picked'){
+      if(!creating&&current().folderless){
+        if(data.length)action('saveProject',{create:true,join:current().key,name:current().name,folders:data});
+        return;
+      }
       const next=[...new Set([...folders,...data])];
       if(next.length>10){$('libMessage').textContent='每个项目最多 10 个文件夹，请减少选择数量。';return}
       folders=next;drawFolders();$('libMessage').textContent='';autoSave();
@@ -947,9 +956,6 @@ window.addEventListener('DOMContentLoaded',()=>{
       }
       if(probe)render('观察中');
     }
-    if(kind==='routeStatuses'&&current().key){
-      current().threadLinks=data;drawLinks(current());
-    }
     if(kind==='threadNotice')$('feedback').textContent=data;
     if(kind==='threadAdded'&&current().key===data.key){
       $('picker').hidden=true;
@@ -977,7 +983,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(kind==='model'){
       model=data;
       const p=current();
-      const key=JSON.stringify([data.active,p.name,p.folders]);
+      const key=JSON.stringify([p.key,p.folderless,p.name,p.folders]);
       const projectChanged=editingKey!==key;
       if(projectChanged){editingKey=key;editProject(false)}
       $('events').replaceChildren(...(p.events||[]).slice(0,40).map(logRow));
@@ -1006,11 +1012,11 @@ window.addEventListener('DOMContentLoaded',()=>{
       if(projectChanged)$('picker').hidden=true;
       closeMenu();
       $('projects').replaceChildren(...data.projects.map((item,i)=>{
-        const el=button('','switchProject',i);
+        const el=button('','switchProject',item.key);
         const icon=document.querySelector('#tabs [data-tab="project"] svg').cloneNode(true);
         const name=document.createElement('span'),count=document.createElement('small');
         name.textContent=item.name;
-        count.textContent=item.folders.length+' 个目录';
+        count.textContent=folderTotal(item)+' 个目录';
         el.append(icon,name,count);
         if(i===data.active)el.setAttribute('aria-current','true');
         el.setAttribute('aria-haspopup','menu');
@@ -1019,15 +1025,17 @@ window.addEventListener('DOMContentLoaded',()=>{
         el.onkeydown=e=>{
           if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))openMenu(e,el,item);
         };
-        el.title=item.root+' · 右键查看详情或删除';el.className=i===data.active?'project chosen':'project';
+        el.title=item.folderless?item.name+' · 右键查看详情':item.root+' · 右键查看详情或删除';el.className=i===data.active?'project chosen':'project';
         if(i===data.active)el.onclick=null;
         return el;
       }));
       $('path').textContent=p.root;
-      $('projectIndex').replaceChildren(...data.projects.map((item,i)=>buttonLocal(item.name+' · '+item.folders.length+' 个目录',()=>i===data.active?action('library','project'):action('select',i))));
+      $('projectIndex').replaceChildren(...data.projects.map((item,i)=>buttonLocal(item.name+' · '+folderTotal(item)+' 个目录',()=>i===data.active?action('library','project'):action('select',item.key))));
       if(!data.projects.length)$('projects').textContent='暂无项目';
       drawShared();sizeList();
       for(const id of ['toggle','scan','mode'])$(id).disabled=!data.projects.length;
+      $('mode').closest('.modeRow').hidden=!!p.folderless;
+      if(p.folderless)$('undo').hidden=true;
       drawLinks(p);
       $('guideText').textContent=data.manual;
       demo=data.demo;

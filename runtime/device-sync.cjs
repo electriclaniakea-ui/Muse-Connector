@@ -15,6 +15,35 @@ function origin(s){
 // Each writer replaces only its own directory list. Retain empty lists to
 // propagate removals. A name has its own Lamport stamp so folder changes
 // cannot accidentally undo an offline rename.
+const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const inboxKey='p000000000000';
+function inbox(p){
+  return p.inbox===true||p.name==='Muse-Inbox'&&
+    /[\\/](?:MuseConnector(?:Release)?Desktop|Muse Connector)[\\/]Muse-Inbox[\\/]?$/i.test(p.folders[0]||'');
+}
+// Never replicate approval records, receipt nonces, credentials or conversation bodies.
+function chatList(items=[]){
+  check(Array.isArray(items)&&items.length<=1024);
+  return items.map(({title,id,connectorId})=>{
+    check(label(title,256));
+    if(connectorId===undefined){
+      if(id===undefined)return {title};
+      check(typeof id==='string'&&uuid.test(id));
+      return {title,id:id.toLowerCase()};
+    }
+    check(typeof connectorId==='string'&&/^c[a-f0-9]{16}$/.test(connectorId));
+    check(typeof id==='string'&&(uuid.test(id)||id==='local:'+connectorId));
+    return {title,id:id.toLowerCase(),connectorId};
+  });
+}
+function chats(project){
+  const links=(project.threadLinks||[]).map(({id,title,connectorId,receipt,resolvedId})=>({
+    title,id:id.startsWith('local:')&&uuid.test(receipt?.target||resolvedId)?(receipt?.target||resolvedId):id,connectorId
+  }));
+  for(const t of project.bookmarks||[])if(!links.some(l=>l.id===t.id))links.push({id:t.id,title:t.title});
+  for(const title of project.threads||[])if(!links.some(t=>t.title===title))links.push({title});
+  return chatList(links);
+}
 function validate(rows){
   check(Array.isArray(rows)&&rows.length<=64&&Buffer.byteLength(JSON.stringify(rows))<=limit);
   const ids=new Set();
@@ -23,22 +52,26 @@ function validate(rows){
     ids.add(id);
     const keys=new Set();
     check(Array.isArray(projects)&&projects.length<=1024);
-    return {id,name,seq,projects:projects.map(({key,name,stamp,folders})=>{
+    return {id,name,seq,projects:projects.map(({key,name,stamp,folders,inbox,links})=>{
       check(typeof key==='string'&&/^p[a-f0-9]{12}$/.test(key)&&!keys.has(key)&&label(name)&&Number.isSafeInteger(stamp)&&stamp>0&&stamp<1e12);
       keys.add(key);
       check(Array.isArray(folders)&&folders.length<=10&&folders.every(f=>label(f,4096)&&path.win32.isAbsolute(f)));
-      return {key,name,stamp,folders};
+      const clean=chatList(links);
+      return {key,name,stamp,folders,...(inbox===true?{inbox:true}:{}),...(clean.length?{links:clean}:{})};
     })};
   });
 }
 function index(rows){
   const byKey=new Map();
+  const aliases=new Set(rows.flatMap(r=>r.projects.filter(inbox).map(p=>p.key)));
   for(const row of [...rows].sort((a,b)=>a.id.localeCompare(b.id))){
     for(const p of row.projects){
-      const item=byKey.get(p.key)||{key:p.key,stamp:0,locations:[]};
+      const key=aliases.has(p.key)?inboxKey:p.key;
+      const item=byKey.get(key)||{key,stamp:0,locations:[],chats:[]};
       if(p.stamp>=item.stamp)Object.assign(item,{name:p.name,stamp:p.stamp});
-      if(p.folders.length)item.locations.push({deviceId:row.id,folders:p.folders});
-      byKey.set(p.key,item);
+      if(p.folders.length)item.locations.push({deviceId:row.id,projectKey:p.key,folders:p.folders});
+      for(const link of p.links||[])item.chats.push({...link,deviceId:row.id,projectKey:p.key});
+      byKey.set(key,item);
     }
   }
   return [...byKey.values()].filter(p=>p.locations.length);
@@ -118,6 +151,7 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
     try{key=Buffer.from(vault.decryptString(Buffer.from(state.secret,'base64')),'hex');check(key.length===32);status='等待同步'}
     catch{key=null;status='无法解锁配对密钥，请重新配对'}
   }
+  state.rows=validate(state.rows);
   const pending=new Map();
   let epoch=0,successful=new Set(),inflight;
   if(state.scope)status='正在检测 Tailscale';
@@ -223,11 +257,14 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
     const old=state.rows.find(r=>r.id===state.id);
     const prior=new Map(old?.projects.map(p=>[p.key,p]));
     const all=new Map(index(state.rows).map(p=>[p.key,p]));
-    for(const [k,p] of prior)if(p.folders.length&&!projects.some(x=>x.key===k))prior.set(k,{...p,folders:[]});
-    for(const {key:k,name,folders} of projects){
-      const before=prior.get(k),global=all.get(k);
+    for(const [k,p] of prior)if(p.folders.length&&!projects.some(x=>x.key===k))prior.set(k,{key:k,name:p.name,stamp:p.stamp,folders:[],...(p.inbox?{inbox:true}:{})});
+    for(const project of projects){
+      const {key:k,name,folders}=project;
+      const before=prior.get(k),isInbox=inbox(project)||before?.inbox;
+      const global=all.get(isInbox?inboxKey:k);
+      const links=chats(project);
       const stamp=before?.name===name?before.stamp:global?.name===name?global.stamp:(global?.stamp||before?.stamp||0)+1;
-      prior.set(k,{key:k,name,stamp,folders:[...folders]});
+      prior.set(k,{key:k,name,stamp,folders:[...folders],...(isInbox?{inbox:true}:{}),...(links.length?{links}:{})});
     }
     const row={id:state.id,name:state.name,seq:(old?.seq||state.counter||0)+1,projects:[...prior.values()]};
     if(old&&old.name===row.name&&JSON.stringify(old.projects)===JSON.stringify(row.projects))return;
@@ -235,6 +272,21 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
     notify();
     clearTimeout(debounce);
     if(interval&&!closed){debounce=setTimeout(run,1500);debounce.unref()}
+  }
+  // A folderless client can contribute bookmarks, never a tool binding.
+  function bookmark(k,link,remove=false){
+    const item=index(state.rows).find(p=>p.key===k);
+    check(item&&!item.locations.some(l=>l.deviceId===state.id));
+    const row=state.rows.find(r=>r.id===state.id);
+    check(row);
+    const prior=row.projects.find(p=>p.key===k);
+    const links=(prior?.links||[]).filter(x=>x.id!==link.id||x.title!==link.title);
+    if(!remove)links.push(...chatList([{id:link.id,title:link.title}]));
+    const next={key:k,name:item.name,stamp:item.stamp,folders:[],links};
+    const updated={...row,seq:row.seq+1,projects:[...row.projects.filter(p=>p.key!==k),next]};
+    save({...state,rows:validate([...state.rows.filter(r=>r.id!==state.id),updated])});
+    notify(true);
+    if(interval){clearTimeout(debounce);debounce=setTimeout(run,1500);debounce.unref()}
   }
   function merge(incoming,node,url){
     const rows=new Map(state.rows.map(r=>[r.id,r]));
@@ -307,7 +359,7 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
     save({...state,name,peers:urls,cloud:cloud===true,secret:vault.encryptString(secret).toString('base64')});
     key=Buffer.from(secret,'hex');publish(local);clearTimeout(debounce);notify();void run();
   }
-  return {publish,view,receive,serve,enable,manual,rename,run,configure,code:()=>key?.toString('hex'),
+  return {publish,bookmark,view,receive,serve,enable,manual,rename,run,configure,code:()=>key?.toString('hex'),
     start(){void run();interval=setInterval(run,60000);interval.unref()},
     close(){closed=true;epoch++;pending.clear();clearInterval(interval);clearTimeout(debounce)}};
 }
