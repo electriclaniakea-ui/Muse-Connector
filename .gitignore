@@ -9,7 +9,12 @@ gateway/*.txt
 gateway/acl-policy.json
 Muse-Inbox/
 Muse-Output/
-muse-cloud/
+/muse-cloud/*
+!/muse-cloud/src/
+!/muse-cloud/build.py
+!/muse-cloud/test_cloud.py
+/muse-cloud/src/**/devices.json
+/muse-cloud/src/**/thread-routes.json
 muse-connection-test.txt
 token.sha256
 projects.json

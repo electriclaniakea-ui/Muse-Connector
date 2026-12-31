@@ -1,0 +1,5 @@
+name: local_muse_connector
+title: Muse Connector 本机 Windows 操作
+description: 用户提到操控或操作本机 Windows 电脑上的文件、目录、项目、Python、PowerShell、终端，或提到 Muse Connector、本机 agent、Windows 本地 Agent 时，加载本 skill，通过已登记的 custom.local-agent-gateway 连接器按当前桌面项目授权完成本机任务。
+category: Work and knowledge
+include_in_prompt: true

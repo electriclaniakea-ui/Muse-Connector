@@ -21,6 +21,10 @@ app.whenReady().then(async()=>{
  await win.loadFile(path.join(__dirname,'panel.html'));
  projects.sync();send('devices',device);send('library','devices');
  assert.match(await ui("document.querySelector('#deviceList').textContent"),/Laptop/);
+ assert.deepEqual(await ui("[...document.querySelectorAll('#deviceList small')].map(x=>x.textContent)"),['离线','离线']);
+ send('devices',{...device,busy:true,devices:[{id:device.id,name:'PC',online:true},{id,name:'Laptop',online:true}]});
+ assert.deepEqual(await ui("[...document.querySelectorAll('#deviceList small')].map(x=>x.textContent)"),['在线','在线']);
+ assert.equal(await ui("['manualAdd','deviceRun','deviceDisable'].every(id=>document.getElementById(id).hidden)"),true);
  await ui("Array.from(document.querySelectorAll('#projects .project')).find(el=>el.textContent.includes('Shared')).click()");
  await new Promise(r=>setTimeout(r,120));
  assert.equal(await ui("document.querySelector('#libraryPage').hidden"),true);

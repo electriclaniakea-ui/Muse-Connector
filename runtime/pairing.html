@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Muse Connector · 设备配对</title>
+<style>
+:root{color-scheme:light dark;font:14px/1.55 "Microsoft YaHei UI",sans-serif}
+body{margin:26px 30px}h1{font-size:23px;margin:4px 0}h2{font-size:15px;margin:0}section{padding:14px 0;border-top:1px solid #8884}p{margin:5px 0 10px;opacity:.8}small{letter-spacing:2px}button,input{font:inherit;border:1px solid #8886;background:transparent;color:inherit;border-radius:9px;padding:6px 12px;margin:2px 4px 2px 0}button{cursor:pointer}button:hover{background:#8882}#prepare,#done{background:CanvasText;color:Canvas}input{width:55%}#note{font-weight:600}.error{color:light-dark(#a23b13,#ffb49a)}#device{overflow-wrap:anywhere}#success{padding:40px 0}</style>
+<small>MUSE CONNECTOR</small><h1>连接此电脑</h1><p id="device"></p>
+<div id="actions">
+<section><h2>01　登录 Muse</h2><p>在主窗口登录。首次使用或升级时，把云端包拖入对话并粘贴安装说明。已安装当前版本可直接配对。</p>
+<button id="login">打开 Muse</button><button id="bundle">定位云端包并复制说明</button></section>
+<section><h2>02　登记设备</h2><p>将配对信息填入 Muse 空白输入框，核对后发送，等待官方凭据链接。配对信息不含口令。</p><button id="prepare">准备配对信息</button></section>
+<section><h2>03　录入口令</h2><p>仅在 Muse 官方保险库输入原始口令。已有口令可沿用。请勿将口令发到聊天。</p><button id="generate">管理口令</button>
+<div id="vault" hidden><input id="secret" readonly type="password" aria-label="一次性口令"><button id="copy">复制口令</button></div></section>
+<section><h2>04　验证连接</h2><p>核对并批准 Muse 的新地址请求，完成验证后此页会自动更新。</p><button id="check">检查连接</button></section>
+<p id="note" role="status"></p></div>
+<div id="success" hidden><h2>设备配对成功</h2><p>Muse 已返回本次配对回执。可从项目详情添加本机文件夹。</p><button id="done">进入工作区</button></div></html>

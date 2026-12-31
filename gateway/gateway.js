@@ -25,7 +25,9 @@ function discovery(req,res,action){
   res.setHeader('Cache-Control','no-store');
   const login=req.headers['tailscale-user-login'],node=req.headers['x-muse-node'],nonce=req.headers['x-muse-nonce'];
   if(!process.connected||!deviceState?.automatic)return sendJson(res,404,{error:'disabled'});
-  if(!login||!node||!nonce||!/^[a-f0-9]{48}$/.test(nonce))return sendJson(res,403,{error:'denied'});
+  // The desktop checks Serve identity against the peer (tagged nodes
+  // have no user login) and verifies the single-use HTTPS callback.
+  if(!node||!nonce||!/^[a-f0-9]{48}$/.test(nonce))return sendJson(res,403,{error:'denied'});
   if(Date.now()>peerWindow){peerWindow=Date.now()+60000;peerCount=0}
   if(++peerCount>120||exchanges.size>=24)return sendJson(res,429,{error:'busy'});
   const peerRequest=crypto.randomUUID();
@@ -246,6 +248,12 @@ const server = http.createServer((req, res) => {
           if(deviceState.workspace)response.instructions=(response.instructions||'')+
             ' 按当前旁聊单独选择执行设备，跨设备操作先核对目标 catalog 和项目授权。切换仅影响新请求；查询、取消、取回旧结果须使用提交时的设备、项目、connector_id 和任务 ID。';
         }
+          const nonce=req.headers['x-muse-pair'];
+          if(process.connected&&method==='GET'&&req.url==='/v1/catalog'&&code===200&&
+             deviceState?.workspace&&target===deviceState.id&&response.tools?.length&&
+             typeof nonce==='string'&&/^[a-f0-9]{32}$/.test(nonce)){
+            res.once('finish',()=>{if(process.connected)process.send({pairReceipt:{nonce,device:target}})});
+          }
           if(target&&req.url==='/v1/call'&&code===200){
             response.execution={deviceId:target,projectKey:req.projectKey};
           }

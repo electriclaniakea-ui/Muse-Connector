@@ -10,8 +10,8 @@ if(process.env.MC_GATEWAY_FIXTURE==='1'){
         if(!m.fixture)return;
         const req=new (require('node:stream').PassThrough)();
         Object.assign(req,{method:m.method,url:m.url,headers:m.headers,setTimeout(){}});
-        handler(req,{setHeader(){},writeHead(status){this.status=status},
-          end(data){process.send({fixture:m.fixture,status:this.status,data})}});
+        handler(req,{once(event,cb){this.finished=cb},setHeader(){},writeHead(status){this.status=status},
+          end(data){this.finished?.();process.send({fixture:m.fixture,status:this.status,data})}});
         req.end(m.body);
       });
       ready();
@@ -100,6 +100,14 @@ test('desktop gateway enforces opt-in, bearer, device target and encrypted peer 
   assert.deepEqual(await (await fetch(base+'workspace',{headers})).json(),{id,projects});
   const catalog=await (await fetch(base+'catalog',{headers})).json();
   assert.equal(catalog.device.id,id);
+  const receipts=[];
+  child.on('message',m=>{if(m.pairReceipt)receipts.push(m.pairReceipt)});
+  const nonce='b'.repeat(32);
+  for(const target of ['wrong',id]){
+    const r=await fetch(base+'catalog',{headers:{...headers,'X-Muse-Device':target,'X-Muse-Pair':nonce}});
+    assert.equal(r.status,target===id?200:409);
+  }
+  assert.deepEqual(receipts,[{device:id,nonce}]);
   assert.match(catalog.instructions,/切换仅影响新请求/);
   const result=await fetch(base+'call',{method:'POST',headers:{...headers,'X-Muse-Device':id},
     body:JSON.stringify({name:'task_status',arguments:{}})});
@@ -159,13 +167,15 @@ function status(self,peers){
 function node(id,extra={}){
   return {ID:id,UserID:42,DNSName:id+'.demo.ts.net.',Online:true,...extra};
 }
-test('personal devices only, reject tags, shared nodes, other domains and missing login',()=>{
+test('accept direct tailnet members, reject shared nodes, other domains and missing identity',()=>{
   const me=node('me');
   const net=network(status(me,[node('mine'),node('guest',{UserID:5}),node('shared',{AltSharerUserID:3}),
     node('server',{Tags:['tag:server']}),node('bad',{DNSName:'pc.other.ts.net.'}),me]));
-  assert.deepEqual([...net.peers.keys()],['mine']);
+  assert.deepEqual([...net.peers.keys()],['mine','server']);
   assert.equal(net.url,'https://me.demo.ts.net');
-  assert.throws(()=>network(status(node('x',{Tags:['tag:server']}),[])));
+  const raw=JSON.parse(status(me,[node('next',{UserID:5})]));
+  raw.User[5]={LoginName:'next@example.org'};
+  assert.equal(network(JSON.stringify(raw)).peers.get('next').login,'next@example.org');
   assert.throws(()=>network(status(node('x',{UserID:5}),[])));
   assert.throws(()=>network('{}'));
 });
@@ -222,6 +232,57 @@ test('automatic and manual sync, cloud default, offline rename, account switch a
   restored.configure({disable:true,name:'New laptop'});
   assert.equal(restored.view().cloud,false);
   await assert.rejects(restored.serve(request));
+});
+
+test('new members join a running tailnet without manual enrollment',async t=>{
+  const hosts={},peers=[],users={42:login,53:'new@example.org'};
+  t.after(()=>Object.values(hosts).forEach(h=>h.close()));
+  async function join(id,uid){
+    const me=node(id,{UserID:uid,...(uid===0?{Tags:['tag:server']}:{})});
+    peers.push(me);
+    const instance=hosts[id]=create(folder(t),vault,()=>{},undefined,{
+      scan:()=>{
+        const raw=JSON.parse(status(me,peers));
+        raw.User[53]={LoginName:users[53]};
+        return network(JSON.stringify(raw));
+      },
+      get:(url,action,caller,nonce)=>hosts[new URL(url).hostname.split('.')[0]].serve({
+        action,node:caller,nonce,login:users[uid]
+      })
+    });
+    await instance.start();
+    await new Promise(setImmediate);
+    return instance;
+  }
+  const first=await join('first',42);
+  await join('second',53);
+  await join('third',0);
+  await first.run();
+  assert.equal(first.view().devices.filter(d=>d.online).length,3);
+  peers[1].Online=false;
+  await first.run();
+  assert.equal(first.view().devices.find(d=>d.id===hosts.second.view().id).online,false);
+  peers[1].Online=true;
+  await first.run();
+  assert.equal(first.view().devices.filter(d=>d.online).length,3);
+});
+
+test('first launch auto-enrolls and keeps stale rows offline after disconnect',async t=>{
+  let connected=true;
+  const a=create(folder(t),vault,()=>{},undefined,{scan:()=>{
+    if(!connected)throw Error('offline');
+    return network(status(node('a'),[]));
+  }});
+  t.after(()=>a.close());
+  await a.start();
+  await new Promise(setImmediate);
+  assert.equal(a.view().devices[0].online,true);
+  connected=false;
+  await a.run();
+  assert.equal(a.view().devices[0].online,false);
+  connected=true;
+  await a.run();
+  assert.equal(a.view().devices[0].online,true);
 });
 
 test('workspace: merge only default inboxes, browse and open original threads without local grants',async t=>{
@@ -330,6 +391,10 @@ test('sidebar selects a folderless project, displays its chat and dispatches ope
   const model={catalog:[],active:0,available:[],projects:[{...item,folderless:false,name:'Local',key:'p000000000001',sharedChats:[]},item]};
   update(null,{kind:'model',data:model});
   update(null,{kind:'devices',data:{devices:[{id:chat.deviceId,name:'A'}],enabled:true,projects:[item]}});
+  assert.equal(get('deviceList').children[1].children[2].textContent,'离线');
+  update(null,{kind:'devices',data:{devices:[{id:chat.deviceId,name:'A',online:true}],enabled:true,busy:true,projects:[item]}});
+  assert.equal(get('deviceList').children[1].children[2].textContent,'在线');
+  for(const id of ['manualAdd','deviceRun','deviceDisable'])assert.equal(get(id).hidden,true);
   events.length=0;
   const button=get('projects').children[1];
   assert.equal(button.children[1].textContent,'Shared');

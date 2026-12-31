@@ -10,9 +10,10 @@
 
 [Multi-device setup / 多设备同步说明](docs/multi-device.md)
 
-## What changed in 2.1
+## What changed in 2.2.3
 
-- Open Settings → Devices and sync to discover your own Tailscale computers. Names save automatically. Enabling sync lets authenticated Muse clients read and cache project names, folder paths and side chat titles and identifiers. Files and permissions stay local. Multi-device calls require a target device ID.
+- Pair a PC in Settings → Connection → Re-pair. The desktop app includes Muse-Connector-Cloud.zip. Send it to Muse and ask it to follow INSTALL.md before pairing.
+- **Use a trusted tailnet.** Connector automatically shares project names, folder paths, side chat titles and identifiers with reachable Connector peers in the same tailnet, including other accounts and tagged devices. Local files and execution permissions stay on each PC.
 - Drag the divider between projects and side chats. Double-click to reset its height.
 
 ## Changes in 2.0
@@ -55,8 +56,8 @@ Built-in file tools respect project folder boundaries. Project Python, PowerShel
 Download the EXE from [GitHub Releases](https://github.com/electriclaniakea-ui/Muse-Connector/releases/latest). The installer is unsigned. Compare its SHA-256 checksum with the release notes before running it. Installation does not start the app automatically.
 
 1. Disconnect the old instance when ready to switch. The installed and source editions share port `4097` but keep separate projects and credentials.
-2. Open **Muse Connector Release** from the Start menu. Generate a token, save it in a password manager, and enter it only in Muse’s official credential dialog. Sign in to Tailscale and verify private forwarding. Project Python is optional.
-3. Bind the installed edition’s token in Muse. [Verify the connection](#handoff-en) with a read-only test project. To repeat setup, exit the app and open **Muse Connector 配置** from the Start menu.
+2. Open **Muse Connector Release**, sign in to Tailscale, configure private forwarding and sign in to Muse. Project Python is optional.
+3. Send the bundled Cloud ZIP to Muse for installation or upgrade. Prepare the pairing message, send it, then enter the raw token only in the official vault and approve the device address. Wait for the verification receipt.
 
 Uninstalling preserves data in `%LOCALAPPDATA%\MuseConnectorRelease` and `%APPDATA%\MuseConnectorReleaseDesktop`. The manual token commands below apply only to the source edition.
 
@@ -216,10 +217,10 @@ Muse Connector 为 Muse 提供本地执行环境。你在桌面端选好项目�
 
 [安装 Windows 桌面端](#install) · [让 Muse 引导连接](#handoff) · [了解权限与数据流向](#permissions)
 
-## 2.1 新功能
+## 2.2.3 新功能
 
 - 设置顺序为项目、设备与同步、连接、Skills、MCP、外观、日志、协作说明。侧栏的项目与旁聊分隔线支持拖动，双击恢复默认高度。
-- [启用多设备同步](docs/multi-device.md)后，同一 Tailscale 个人账号下的电脑可共享项目名、目录路径、旁聊标题和会话标识，已鉴权的 Muse 可保存目录副本。工具调用需携带目标设备 ID，文件和权限保留在本机。
+- [多设备同步](docs/multi-device.md)默认开启。同一 Tailscale 网络内互通的 Connector 会自动共享项目名、目录路径、旁聊标题和标识，包括其他账号和标签设备。请仅在可信网络使用。文件和执行权限保留在本机。
 
 ## 2.0 新功能
 
@@ -261,8 +262,8 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 从 [GitHub Releases](https://github.com/electriclaniakea-ui/Muse-Connector/releases/latest) 下载 Windows x64 的 EXE，核对发布页的 SHA-256 后运行。当前安装包未签名。安装不会自动启动程序。
 
 1. 在准备好切换时断开旧版。两版共用 4097 端口，安装版单独保存项目和口令。
-2. 从开始菜单打开 **Muse Connector Release**。按提示生成口令，存到密码管理器，只在 Muse 官方凭据窗口使用。登录 Tailscale 并确认私网转发。项目 Python 可按需安装。
-3. 在 Muse 中绑定安装版凭据，先选择只读测试项目验证。需要重新检查时，退出发行版再打开 **Muse Connector 配置**。
+2. 打开 **Muse Connector Release**，登录 Tailscale，配置私网转发，进入主窗口登录 Muse。Python 按需安装。
+3. 将内置的 Muse-Connector-Cloud.zip 发给 Muse，要求按 INSTALL.md 安装或升级。点击「准备配对信息」，核对并发送。在官方保险库填写原始口令，批准地址后等待验证回执。以后在「设置 → 连接 → 重新配对」操作。
 
 安装版配置位于 `%LOCALAPPDATA%\MuseConnectorRelease` 和 `%APPDATA%\MuseConnectorReleaseDesktop`。卸载会保留这些数据。以下手动命令和口令路径仅适用于源码版。
 

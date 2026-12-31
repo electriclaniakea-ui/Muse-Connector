@@ -9,7 +9,7 @@ const smokeProfile=test&&process.env.MUSE_SMOKE_PROFILE;
 const smokePort=process.env.MUSE_SMOKE_PORT||'14097';
 app.setPath('userData',smokeProfile||path.join(app.getPath('appData'),'MuseConnectorDesktop'+(test?'-test':'')));
 if(!app.requestSingleInstanceLock()){app.quit();return}
-let win,chat,worker,projects,pending,devices;
+let win,chat,worker,projects,pending,devices,pairing;
 function deviceInfo(){
   const v=devices?.view();
   if(!v?.enabled)return null;
@@ -133,6 +133,7 @@ function toggle(){
       else try{reply(devices?.receive(r.packet))}catch{reply(null)}
       return;
     }
+    if(r.pairReceipt){pairing?.verify(r.pairReceipt);return}
     if(r.updated)return;
     if(r.threadProbe)return send('threadProbe',r.threadProbe);
     if(r.delivery)return updateDraft(r.delivery);
@@ -320,6 +321,7 @@ app.whenReady().then(async()=>{
   if(update)setTimeout(()=>{if(!win.isDestroyed())void update('auto')},12000).unref();
   ipcMain.on('action',function handle(e,action,value){
     if(e.sender!==local||e.senderFrame!==local.mainFrame)return;
+    if(action==='pairDevice'){pairing?.open();return}
     if(action==='appearance'){
       if(['light','dark','system'].includes(value))nativeTheme.themeSource=value;
       return;
@@ -420,6 +422,7 @@ app.whenReady().then(async()=>{
       if(value&&(value!==projects.current()?.key||worker))return;
       if(!projects.current())return send('notice','请先新建项目。');
       if(!worker && !projects.usesLinks() && !require('node:fs').lstatSync(projects.current().root,{throwIfNoEntry:false})?.isDirectory())return send('notice','目录已变更，请重新选择。');
+      if(!test&&pairing&&!fs.existsSync(pairKey)){pairing.open();return}
       toggle();return;
     }
     if(['mcpScan','mcpRescan','mcpImport','mcpSave','mcpDelete','mcpTool','mcpEnable','mcpDisable'].includes(action)){
@@ -508,7 +511,30 @@ app.whenReady().then(async()=>{
     setTimeout(()=>app.exit(2),150000);
     win.setSize(960,600);
   }
-  if(projects.autoConnect())toggle();
+  const pairKey=path.join(process.env.LOCALAPPDATA,'MuseConnector','token.sha256');
+  if(!test&&!checking&&devices){
+    pairing=require('./pairing.cjs').create({electron:require('electron'),win,dir:app.getPath('userData'),key:pairKey,
+      showChat:async message=>{
+        libraryOpen=false;send('library',false);chat.setVisible(true);win.show();win.focus()
+        if(!message||web.isDestroyed()||!web.getURL().startsWith('https://muse.ai/'))return false
+        // Only prefill an empty editor. Never send or read a user's draft.
+        return web.executeJavaScriptInIsolatedWorld(1001,[{code:'('+function(text){
+          if(location.origin!=='https://muse.ai')return false
+          const boxes=[...document.querySelectorAll('textarea')].filter(el=>el.getClientRects().length)
+          const box=boxes[0]
+          if(boxes.length!==1||box.disabled||box.readOnly||box.value!=='')return false
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(box,text)
+          box.dispatchEvent(new Event('input',{bubbles:true}))
+          box.focus()
+          return box.value===text
+        }.toString()+')('+JSON.stringify(message)+')'}]).catch(()=>false)
+      },
+      getView:()=>devices.view(),ready:()=>!!worker?.connected&&!worker.stopping&&!worker.initializing,
+      start:()=>{if(!closing&&!worker&&fs.existsSync(pairKey))toggle()},stop:stopWorker,
+      occupied:()=>!!(pending||queue.size||active.size||busy||worker?.stopping||worker?.initializing)});
+    if(pairing.needed())pairing.open();
+  }
+  if(projects.autoConnect()&&(test||fs.existsSync(pairKey)))toggle();
   if(test){
     const child=worker;
     child.once('message',async r=>{

@@ -1,4 +1,4 @@
-Unicode true
+﻿Unicode true
 RequestExecutionLevel user
 !define MUI_ICON "..\runtime\muse.ico"
 !define MUI_UNICON "..\runtime\muse.ico"
@@ -18,7 +18,7 @@ SetCompressor /SOLID zlib
 !ifdef PATCH
 !define MUI_WELCOMEPAGE_TEXT "从 ${PREVIOUS} 升级到 ${VERSION}。请先关闭 Muse Connector。若原版本不匹配，请使用完整安装包。"
 !else
-!define MUI_WELCOMEPAGE_TEXT "安装独立发行版，仅供当前用户使用。$\r$\n$\r$\n首次启动请保存新口令，并在 Muse 中配置凭据。Python 环境可按需联网安装。$\r$\n$\r$\n两个版本共用 4097 端口，启动前请先断开原版。"
+!define MUI_WELCOMEPAGE_TEXT "安装独立发行版，仅供当前用户使用。$\r$\n$\r$\n首次启动请连接 Tailscale，再登录 Muse 并配对。Python 环境可按需联网安装。$\r$\n$\r$\n两个版本共用 4097 端口，启动前请先断开原版。"
 !endif
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES

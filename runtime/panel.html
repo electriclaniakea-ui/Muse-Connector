@@ -422,9 +422,9 @@ html.dragSplit,html.dragSplit *{cursor:row-resize!important;user-select:none!imp
 <div data-page="devices" hidden>
 <h2>自动发现设备</h2>
 <label class="field">本机设备名称<input id="deviceName" maxlength="40" autocomplete="off"></label>
-<div class="row deviceHeading"><h3>我的设备</h3><button id="manualAdd">＋ 手动添加</button></div>
+<div class="row deviceHeading"><h3>我的设备</h3><button hidden id="manualAdd">＋ 手动添加</button></div>
 <div id="deviceList" role="list"></div>
-<div class="row deviceActions"><button id="deviceRun">立即同步</button><button id="deviceDisable">关闭同步</button><span id="deviceMessage" role="status"></span></div>
+<div class="row deviceActions"><button hidden id="deviceRun">恢复自动同步</button><button hidden id="deviceDisable">关闭同步</button><span id="deviceMessage" role="status"></span></div>
 </div>
 <dialog id="manualDevice" aria-labelledby="manualTitle">
 <h2 id="manualTitle">手动添加设备</h2>
@@ -448,7 +448,7 @@ html.dragSplit,html.dragSplit *{cursor:row-resize!important;user-select:none!imp
 <h2>Tailscale</h2><p id="netStatus"></p><button id="networkStatus">重新检测</button> <button id="useDetected" disabled>使用检测地址</button>
 <label class="field">Muse 访问地址<input id="endpoint" placeholder="https://设备名.网络名.ts.net"></label>
 <p>用于「复制指令」和「复制工具目录地址」。本机服务监听 127.0.0.1:4097。保存偏好不会修改系统转发或公开端口。</p>
-<button id="saveConnection">保存连接设置</button> <button id="copyEndpoint">复制工具目录地址</button></div>
+<button id="saveConnection">保存连接设置</button> <button id="copyEndpoint">复制工具目录地址</button><hr><button id="pairDevice">重新配对</button></div>
 <div data-page="logs"><section id="taskBox" hidden><div class="row"><h2>运行中的任务</h2><small id="taskCount"></small></div><div id="jobs"></div></section><h2>所有项目的工具请求</h2><p>汇总各项目最近的 100 条请求摘要。原始日志目录包含所有项目的记录。</p><button id="openLogs">打开日志目录</button><ul id="logList"></ul></div>
 <div data-page="guide"><details id="guideBox"><summary>Muse 工作说明</summary>
 <p>新对话可用左侧「复制指令」发送简版。本机工具目录也会提供协作规则。只想查看或自定义时，可复制下方全文。</p>

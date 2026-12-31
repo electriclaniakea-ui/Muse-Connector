@@ -96,27 +96,30 @@ async function post(url,packet){
   for await(const chunk of res.body){data+=Buffer.from(chunk).toString('ascii');check(data.length<=limit*1.5)}
   return data;
 }
-// Only the signed-in user's ordinary nodes in this MagicDNS domain qualify.
+// Trust direct members of this tailnet. Never import a shared external node.
 // Do not use JS floating point to compare large Tailscale numeric IDs.
 function network(raw){
   const ts=JSON.parse(raw,(k,v,ctx)=>k==='UserID'&&typeof v==='number'?(ctx?.source||String(v)):v);
-  const self=ts.Self,uid=String(self?.UserID),login=ts.User?.[uid]?.LoginName;
+  const tagged=p=>Array.isArray(p?.Tags)&&p.Tags.some(t=>typeof t==='string'&&t.startsWith('tag:'));
+  const self=ts.Self,uid=String(self?.UserID),login=tagged(self)?null:ts.User?.[uid]?.LoginName;
   const suffix=ts.CurrentTailnet?.MagicDNSSuffix?.toLowerCase().replace(/\.$/,'');
-  check(ts.BackendState==='Running'&&self?.Online!==false&&/^[1-9]\d*$/.test(uid)&&
-    label(login,254)&&/^[\x21-\x7e]+$/.test(login)&&/^[a-z0-9-]+\.ts\.net$/.test(suffix));
+  check(ts.BackendState==='Running'&&self?.Online!==false&&/^[a-z0-9-]+\.ts\.net$/.test(suffix)&&
+    (tagged(self)||(/^[1-9]\d*$/.test(uid)&&label(login,254)&&/^[\x21-\x7e]+$/.test(login))));
   function node(p){
-    check(p&&String(p.UserID)===uid&&!p.Tags?.length&&!p.AltSharerUserID&&
+    check(p&&!p.AltSharerUserID&&
       typeof p.ID==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(p.ID));
     const dns=p.DNSName.toLowerCase().replace(/\.$/,'');
     check(dns.endsWith('.'+suffix));
-    return {node:p.ID,url:origin('https://'+dns),online:p.Online===true};
+    const member=tagged(p)?null:ts.User?.[String(p.UserID)]?.LoginName;
+    check(tagged(p)||label(member,254));
+    return {login:member,node:p.ID,url:origin('https://'+dns),online:p.Online===true};
   }
   const me=node(self),peers=new Map();
   for(const p of Object.values(ts.Peer||{})){
     try{
       const other=node(p);
       if(other.node!==me.node&&other.url!==me.url)peers.set(other.node,other);
-    }catch{/* Not a personal peer in the current tailnet. */}
+    }catch{/* External share or missing tailnet identity. */}
   }
   return {...me,login,scope:[suffix,uid,login].join('|'),peers};
 }
@@ -153,6 +156,7 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
   }
   state.rows=validate(state.rows);
   const pending=new Map();
+  let localOnline=false,initializing=false;
   let epoch=0,successful=new Set(),inflight;
   if(state.scope)status='正在检测 Tailscale';
   async function inspect(){
@@ -165,11 +169,13 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
   // A matching Serve user header alone can be imitated by a local process.
   // Ask the caller's own HTTPS gateway to confirm a live, single-use pull.
   async function serve({action,node,nonce,login}){
-    check(!closed&&state.scope&&login===state.login&&typeof nonce==='string'&&/^[a-f0-9]{48}$/.test(nonce));
+    check(!closed&&state.scope&&typeof nonce==='string'&&/^[a-f0-9]{48}$/.test(nonce));
     const generation=epoch,net=await inspect();
     active(net,generation);
     const peer=net.peers.get(node);
-    check(peer&&login===net.login);
+    // Tagged nodes have no Serve user header. Both paths still require
+    // the live nonce from the peer's own tailnet HTTPS endpoint.
+    check(peer&&(peer.login===null?!login:login===peer.login));
     if(action==='confirm'){
       check(pending.get(nonce)===node);
       pending.delete(nonce);
@@ -222,14 +228,20 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
   async function automatic(generation){
     let net;
     try{net=await inspect()}catch{
+      if(epoch===generation)localOnline=false;
       if(epoch===generation)status='无法确认个人设备身份，请检查 Tailscale 登录和连接状态。';
       return;
     }
     if(generation!==epoch||closed)return;
-    if(net.scope!==state.scope||net.node!==state.node){
-      status='Tailscale 账号、网络或节点已变更，已暂停。请关闭同步后重新启用。';return;
+    if(net.scope!==state.scope){
+      localOnline=false;
+      status='Tailscale 账号或网络已变更，已暂停。';return;
     }
-    if(state.addresses?.[state.id]!==net.url)save({...state,addresses:{...state.addresses,[state.id]:net.url}});
+    localOnline=true;
+    if(state.node!==net.node||state.addresses?.[state.id]!==net.url){
+      pending.clear();
+      save({...state,node:net.node,addresses:{...state.addresses,[state.id]:net.url}});
+    }
     const todo=[...net.peers.values()].filter(p=>p.online);
     const successes=new Set();
     const count=todo.length;
@@ -247,9 +259,9 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
       '未发现同一账号下的其他在线设备，稍后自动重试。';
   }
   function view(){
-    return {id:state.id,name:state.name,legacy:!!state.secret,enabled:!!(state.scope||key),cloud:!!(state.scope||key),status,last,busy,addresses:state.addresses||{},
+    return {id:state.id,name:state.name,disabled:!!state.disabled,legacy:!!state.secret,enabled:!!(state.scope||key),cloud:!!(state.scope||key),status,last,busy,addresses:state.addresses||{},
       synced:[...successful],
-      devices:state.rows.map(({id,name,seq})=>({id,name,seq})),projects:index(state.rows)};
+      devices:state.rows.map(({id,name,seq})=>({id,name,seq,online:id===state.id?localOnline:successful.has(id)})),projects:index(state.rows)};
   }
   function publish(projects){
     local=projects;
@@ -317,8 +329,8 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
     let ok=0;
     try{
       if(state.scope){
-        successful.clear();
-        try{await automatic(epoch)}catch{status='同步未完成，请检查本机数据目录。'}
+        try{await automatic(epoch)}catch{localOnline=false;status='同步未完成，请检查本机数据目录。'}
+        if(!localOnline)successful.clear();
         return;
       }
       for(const url of peers){
@@ -347,7 +359,8 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
     check(label(name,40));
     if(disable){
       clearTimeout(debounce);epoch++;pending.clear();successful.clear();
-      save({id:state.id,name,peers:[],rows:[],counter:state.rows.find(r=>r.id===state.id)?.seq||state.counter||0});key=null;last='';status='已关闭';notify();return;
+      localOnline=false;
+      save({disabled:true,id:state.id,name,peers:[],rows:[],counter:state.rows.find(r=>r.id===state.id)?.seq||state.counter||0});key=null;last='';status='已关闭';notify();return;
     }
     const urls=[...new Set(peers.trim().split(/\s+/).filter(Boolean).map(origin))];
     check(urls.length<=12);
@@ -359,8 +372,18 @@ function create(dir,vault,notify,request=post,{scan=discover,get=pull}={}){
     save({...state,name,peers:urls,cloud:cloud===true,secret:vault.encryptString(secret).toString('base64')});
     key=Buffer.from(secret,'hex');publish(local);clearTimeout(debounce);notify();void run();
   }
+  async function tick(){
+    if(closed||initializing||busy||state.disabled)return;
+    if(state.scope)return run();
+    initializing=true;
+    try{
+      await enable({name:state.name});
+    }catch{
+      if(key&&!closed)await run();
+    }finally{initializing=false}
+  }
   return {publish,bookmark,view,receive,serve,enable,manual,rename,run,configure,code:()=>key?.toString('hex'),
-    start(){void run();interval=setInterval(run,60000);interval.unref()},
+    start(){if(interval)return;interval=setInterval(tick,20000);interval.unref();return tick()},
     close(){closed=true;epoch++;pending.clear();clearInterval(interval);clearTimeout(debounce)}};
 }
 module.exports={create,index,validate,origin,network};

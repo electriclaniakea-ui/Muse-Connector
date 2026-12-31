@@ -1,0 +1,7 @@
+id: "custom.local-agent-gateway"
+title: "Muse Connector（本机 Windows Agent）"
+description: "用户要求操作本机 Windows 时，先读 catalog 和 guide。使用当前项目授权的目录、文件、Python、PowerShell、Skill 资源和 MCP 工具。后台任务保留编号，按原编号查询并继续，不重复提交。仅本机用户审批。"
+include_in_prompt: true
+require_auth: true
+aliases: ["Muse Connector", "本机 agent", "本机Agent", "Windows 本地 Agent", "Local Agent Gateway", "local-agent-gateway"]
+

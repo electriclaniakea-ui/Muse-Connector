@@ -270,7 +270,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   };
   function renderDevices(){
     if(!device)return;
-    const local={id:device.id,name:device.name};
+    const local={id:device.id,name:device.name,online:device.devices.find(d=>d.id===device.id)?.online};
     const rows=[local,...device.devices.filter(d=>d.id!==device.id)];
     $('deviceList').replaceChildren(...rows.map(d=>{
       const row=document.createElement('div'),name=document.createElement('strong');
@@ -278,17 +278,18 @@ window.addEventListener('DOMContentLoaded',()=>{
       row.className='deviceEntry';row.setAttribute('role','listitem');
       name.textContent=d.name+(d===local?'（本机）':'');name.title=d.id;name.style.userSelect='text';
       url.textContent=(d===local&&detected)||device.addresses?.[d.id]||'地址待更新';
-      const ok=device.synced?.includes(d.id);
-      status.textContent=d===local?(device.busy?'同步中…':device.legacy?'旧版同步':device.enabled?'已启用':'未启用'):(ok?'已同步':'已缓存');
+      const ok=d.online===true;
+      status.textContent=ok?'在线':'离线';
       if(ok)status.className='good';
       row.append(name,url,status);return row;
     }));
     $('manualAdd').disabled=!device.enabled||device.legacy;
     $('manualAdd').title=$('manualAdd').disabled?'请先启用自动发现':'';
     $('deviceRun').disabled=!!device.busy;
-    $('deviceRun').textContent=device.busy?'同步中…':device.enabled&&!device.legacy?'立即同步':'启用自动发现';
-    $('deviceRun').title=device.status||'';
-    $('deviceDisable').hidden=!device.enabled&&!device.legacy;
+    $('deviceRun').textContent='恢复自动同步';
+    $('deviceRun').hidden=!device.disabled;
+    $('deviceDisable').hidden=true;
+    $('manualAdd').hidden=true;
   }
   function locations(item,host,others){
     for(const l of item.locations){
@@ -400,6 +401,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('resetProject').onclick=()=>creating?action('done'):tab('project');
   $('useDetected').onclick=()=>{$('endpoint').value=detected};
   $('copyEndpoint').onclick=()=>action('copyEndpoint',$('endpoint').value.trim());
+  $('pairDevice').onclick=()=>action('pairDevice');
   $('saveConnection').onclick=()=>action('saveConnection',{endpoint:$('endpoint').value.trim(),autoConnect:$('autoConnect').checked});
   function logRow(data){
     const row=document.createElement('li');
@@ -889,7 +891,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       if(reset)$('deviceMessage').textContent='';
       if(finished&&requestedSync){
         requestedSync=false;
-        $('deviceMessage').textContent=data.enabled?data.status:'';
+        $('deviceMessage').textContent='';
       }
       return;
     }
