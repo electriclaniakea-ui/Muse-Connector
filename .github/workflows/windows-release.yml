@@ -37,6 +37,7 @@ jobs:
           if (!(Test-Path "release-win/v$($cfg.version).md")) { throw 'Missing release notes' }
           "version=$($cfg.version)" >> $env:GITHUB_OUTPUT
       - run: node --test release-win/update-test.cjs release-win/theme-test.cjs
+      - run: New-Item -ItemType Directory -Force Muse-Inbox
       - run: node --test runtime/device-sync-smoke.cjs runtime/pairing-test.cjs
       - run: node release-win/build.cjs
       - run: python -B muse-cloud/test_cloud.py
