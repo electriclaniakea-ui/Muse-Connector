@@ -61,3 +61,60 @@ test('verified download matches requested asset',async t=>{
   const file=await download(fetcher,release.version,{...patch,sha256:require('node:crypto').createHash('sha256').update('abc').digest('hex')},temp(t),()=>{})
   assert.equal(fs.readFileSync(file,'utf8'),'abc')
 })
+
+const {create,requestRelease}=require('./updater.cjs')
+const {EventEmitter}=require('node:events')
+const {Readable}=require('node:stream')
+const root='https://github.com/electriclaniakea-ui/Muse-Connector/releases/'
+const cdn='https://release-assets.githubusercontent.com/github-production-release-asset/test?private=value'
+function fakeNet({body=JSON.stringify(release),redirect=cdn,status=200,error}={}){
+  return {request(opts){
+    assert.equal(opts.redirect,'manual')
+    assert.equal(opts.credentials,'omit')
+    const req=new EventEmitter()
+    let aborted=false,followed=false
+    req.abort=()=>{aborted=true}
+    req.followRedirect=()=>{followed=true}
+    req.end=()=>queueMicrotask(()=>{
+      if(error)return req.emit('error',error)
+      for(const url of [root+'download/v2.10.0/latest.json',redirect]){
+        followed=false
+        req.emit('redirect',302,'GET',url,{})
+        if(aborted)return
+        assert(followed)
+      }
+      const res=Readable.from([Buffer.from(body)])
+      res.statusCode=status
+      // Electron's response stream provides no final URL.
+      req.emit('response',res)
+    })
+    return req
+  }}
+}
+async function check(options,current='2.8.0'){
+  const states=[]
+  const update=create({getVersion:()=>current},{},(_,s)=>states.push(s),{net:fakeNet(options)})
+  await update('check')
+  return states.at(-1)
+}
+test('Electron response without URL: GitHub redirects, newer and current versions',async()=>{
+  assert.equal(new Response('{}').url,'')
+  assert.equal((await check()).available,true)
+  assert.equal((await check({},release.version)).message,'已是最新版本')
+})
+test('unsafe redirects and error pages are distinguished without exposing signed URLs',async()=>{
+  for(const redirect of ['http://github.com/a','https://example.org/x','https://github.com.evil.test/x']){
+    assert.match((await check({redirect})).message,/跳转地址无效/)
+  }
+  assert.match((await check({status:403})).message,/HTTP 403/)
+  assert.match((await check({body:'<html>'})).message,/JSON/)
+  const result=await check({error:Error('net::ERR_PROXY_CONNECTION_FAILED '+cdn)})
+  assert.match(result.message,/ERR_PROXY_CONNECTION_FAILED/)
+  assert(!result.message.includes('private'))
+})
+test('redirected installer stream retains length and digest checks',async t=>{
+  const net=fakeNet({body:'abc'})
+  const file=await download((url,options)=>requestRelease(net,url,options),release.version,
+    {...patch,sha256:require('node:crypto').createHash('sha256').update('abc').digest('hex')},temp(t),()=>{})
+  assert.equal(fs.readFileSync(file,'utf8'),'abc')
+})

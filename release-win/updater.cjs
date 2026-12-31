@@ -17,8 +17,49 @@ function select(data,current){
     valid(p,'Muse-Connector-Update-'+current+'-to-'+v+'-x64.exe')?p:null
   return {version:v,full:data.full,patch}
 }
+// Electron net.fetch constructs a Response with an empty url. Track the
+// destination ourselves and approve each redirect before following it.
+function requestRelease(net,url,{signal}){
+  return new Promise((resolve,reject)=>{
+    if(!url.startsWith(root))throw Error('更新地址无效')
+    signal.throwIfAborted()
+    const req=net.request({url,method:'GET',redirect:'manual',credentials:'omit',cache:'no-store'})
+    let current=url,hops=0,stream
+    const cleanup=()=>signal.removeEventListener('abort',timeout)
+    function fail(err){
+      cleanup()
+      if(stream)stream.destroy(err)
+      else reject(err)
+    }
+    function timeout(){fail(signal.reason);req.abort()}
+    signal.addEventListener('abort',timeout,{once:true})
+    req.on('error',fail)
+    req.on('redirect',(_status,_method,next)=>{
+      try{
+        const u=new URL(next,current)
+        if(++hops>8||u.protocol!=='https:'||u.username||u.password||u.port||
+           !(u.href.startsWith(root)||['release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com'].includes(u.hostname))){
+          throw Error('更新跳转地址无效')
+        }
+        current=u.href
+        req.followRedirect()
+      }catch{fail(Error('更新跳转地址无效'));req.abort()}
+    })
+    req.once('response',res=>{
+      stream=res
+      res.once('end',cleanup)
+      res.once('close',cleanup)
+      res.once('error',cleanup)
+      resolve({url:current,ok:res.statusCode===200,status:res.statusCode,body:res})
+    })
+    req.end()
+  })
+}
 async function receive(response,max,write){
-  if(!response.ok||!response.url.startsWith('https://'))throw Error('下载失败')
+  if(!response.ok||!response.url.startsWith('https://')){
+    response.body?.destroy?.()
+    throw Error(response.status?'HTTP '+response.status:'下载失败')
+  }
   let size=0
   for await(const bytes of response.body){
     size+=bytes.length
@@ -39,10 +80,21 @@ async function download(fetcher,version,asset,dir,progress){
   }finally{await fd.close()}
   return file
 }
-function create(app,win,send){
-  const {dialog,net,shell}=require('electron')
+function failure(e,stage){
+  const msg=String(e?.message||'')
+  const code=msg.match(/net::(ERR_[A-Z0-9_]+)/)?.[1]
+  if(e?.name==='TimeoutError'||code==='ERR_TIMED_OUT')return stage+'超时，请稍后重试。'
+  if(code)return stage+'失败（'+code+'）。请检查 GitHub 连接或代理设置。'
+  if(/^HTTP \d{3}$/.test(msg))return stage+'失败（'+msg+'）。请打开版本页面核对。'
+  if(['更新跳转地址无效','更新地址无效','安装包校验失败','文件大小异常','完整包信息无效','版本信息无效'].includes(msg))return stage+'失败：'+msg+'。'
+  if(e instanceof SyntaxError)return '更新清单不是有效的 JSON，请检查下载地址是否被拦截。'
+  if(['ENOSPC','EPERM','EACCES','ENOENT'].includes(e?.code))return stage+'失败（'+e.code+'）。请检查磁盘空间和文件权限。'
+  return stage+'失败，请前往版本页面下载。'
+}
+function create(app,win,send,electron=require('electron')){
+  const {dialog,net,shell}=electron
   const current=app.getVersion(),bin=path.dirname(process.execPath)
-  const fetcher=(url,opts)=>net.fetch(url,{...opts,credentials:'omit',cache:'no-store'})
+  const fetcher=(url,opts)=>requestRelease(net,url,opts)
   let busy=false,offer=null,last=0,state={current,message:'尚未检查更新'}
   const show=(message,props={})=>{state={current,message,...props};send('release',state)}
   function ready(reason=''){
@@ -53,13 +105,13 @@ function create(app,win,send){
     if(op==='show'||busy||(op==='auto'&&Date.now()-last<3600000))return send('release',state)
     if(op==='notes')return shell.openExternal(root+(offer?'tag/v'+offer.version:'latest'))
     busy=true
-    let temp
+    let temp,stage='读取更新清单'
     try{
       if(op!=='install'||!offer){
         offer=null;last=Date.now();show('正在检查更新…',{busy:true})
         const chunks=[]
         await receive(await fetcher(root+'latest/download/latest.json',{signal:AbortSignal.timeout(20000)}),65536,b=>chunks.push(b))
-        offer=select(JSON.parse(Buffer.concat(chunks).toString()),current)
+        offer=select(JSON.parse(Buffer.concat(chunks).toString().replace(/^\uFEFF/,'')),current)
         if(!offer)return show('已是最新版本')
         if(offer.patch){
           show('正在核对本机版本…',{busy:true})
@@ -70,6 +122,7 @@ function create(app,win,send){
         }
         return ready()
       }
+      stage='下载安装包'
       const item=offer.patch||offer.full
       const {response}=await dialog.showMessageBox(win,{type:'question',buttons:['下载并重启','取消'],defaultId:1,cancelId:1,
         message:'更新到 '+offer.version+'？',detail:'下载完成后将关闭并重启 Connector。请先等待本机任务结束。'})
@@ -82,16 +135,17 @@ function create(app,win,send){
       })
       if(win.isDestroyed())return
       show('校验通过，正在重启…',{busy:true})
+      stage='启动安装程序'
       const child=spawn(file,['/RESTART'],{cwd:temp,detached:true,stdio:'ignore',windowsHide:true})
       await new Promise((resolve,reject)=>child.once('spawn',resolve).once('error',reject))
       child.unref();temp=null;win.close()
     }catch(e){
-      if(offer?.patch&&op==='install'){offer.patch=null;ready('增量包下载或校验失败，可改用完整包。')}
-      else show('更新失败，请检查网络或前往版本页面下载。')
+      if(offer?.patch&&op==='install'&&stage==='下载安装包'){offer.patch=null;ready(failure(e,stage)+'可改用完整包。')}
+      else show(failure(e,stage))
     }finally{
       busy=false
       if(temp)await fs.promises.rm(temp,{recursive:true,force:true}).catch(()=>{})
     }
   }
 }
-module.exports={create,select,download}
+module.exports={create,select,download,requestRelease}

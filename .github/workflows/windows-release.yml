@@ -47,6 +47,11 @@ jobs:
         run: ./release-win/verify-release.ps1
         env:
           GH_TOKEN: ${{ github.token }}
+      - if: steps.version.outputs.version == '2.2.3'
+        shell: pwsh
+        run: ./release-win/repair-223.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -54,6 +59,8 @@ jobs:
           path: |
             release-win/Muse-Connector-*.exe*
             release-win/Muse-Connector-Cloud.zip
+            release-win/replace-223.py
+            release-win/original.sha256
             release-win/latest.json
             release-win/SHA256SUMS
             release-win/v${{ steps.version.outputs.version }}.md
@@ -68,6 +75,10 @@ jobs:
           name: windows
       - run: |
           sha256sum -c SHA256SUMS
+          if [ "$VERSION" = "2.2.3" ]; then
+            python3 replace-223.py
+            exit
+          fi
           gh release create "v$VERSION" Muse-Connector-*.exe* Muse-Connector-Cloud.zip latest.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Muse Connector $VERSION" --notes-file "v$VERSION.md" --latest
         env:
           VERSION: ${{ needs.build.outputs.version }}
