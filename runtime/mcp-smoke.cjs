@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-module.exports=async (ui,token,base)=>{
+module.exports=async (ui,token,base,prefix)=>{
   const wait=async expr=>{
     for(let i=0;i<200;i++){
       if(await ui(expr))return;
@@ -8,10 +8,10 @@ module.exports=async (ui,token,base)=>{
     throw Error(expr+' '+await ui('libMessage.innerText'));
   };
   const request=async data=>{
-    const r=await fetch(base+(data?'call':'catalog'),{method:data?'POST':'GET',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data)});
+    const r=await fetch(base+(data?'call':'catalog'),{method:data?'POST':'GET',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data&&{...data,name:prefix+data.name})});
     assert.equal(r.status,200);
     const result=await r.json();
-    return data?JSON.parse(result.content[0].text):result.tools.map(t=>t.name);
+    return data?JSON.parse(result.content[0].text):result.tools.map(t=>t.name.slice(prefix.length));
   };
   assert.match(await ui('guideText.textContent'),/如何执行/);
   await ui('document.querySelector("#tabs [data-tab=mcp]").click();demoConfig.click();mcpSave.click()');

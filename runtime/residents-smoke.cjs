@@ -34,7 +34,7 @@ module.exports=async({projects,change,ui,base,token,online})=>{
     await change('registerThread',data);
     return p.threadLinks[0].connectorId;
   }
-  const job=await request('run_terminal',{command:'Set-Content -LiteralPath started.txt -Value 1; Start-Sleep -Seconds 5; Set-Content -LiteralPath done.txt -Value 1'});
+  const job=await request(a.key+'__run_terminal',{command:'Set-Content -LiteralPath started.txt -Value 1; Start-Sleep -Seconds 5; Set-Content -LiteralPath done.txt -Value 1'});
   assert.equal(job.state,'pending');
   await wait(()=>ui('document.getElementById("reviewLabel").textContent.includes("【")'));
   await ui('document.getElementById("accept").click()');
@@ -44,7 +44,7 @@ module.exports=async({projects,change,ui,base,token,online})=>{
   await change('saveProject',{create:true,name:'Second',folders:[second]});
   const b=projects.current();
   await change('mode','read');
-  assert.deepEqual([...online],[a.key]);
+  assert.deepEqual([...online],[a.key,b.key]);
   assert.equal(await link(b),cid);
   assert.ok(online.has(b.key));
   const call=(name,args={},expected)=>request(name,{...args,connector_id:cid},expected);
@@ -71,7 +71,7 @@ module.exports=async({projects,change,ui,base,token,online})=>{
   assert.ok(fs.existsSync(path.join(a.root,'done.txt')));
   assert.equal((await call(A+'task_status',{id:job.id})).state,'completed');
   await change('unlinkThread',{key:b.key,id});
-  assert.ok(!online.has(b.key));
+  assert.ok(online.has(b.key));
   await call(B+'list_files',{},403);
   assert.equal((await call(A+'task_status',{id:job.id})).state,'completed');
   assert.equal(await link(b),cid);

@@ -110,7 +110,7 @@ test('desktop gateway enforces opt-in, bearer, device target and encrypted peer 
   assert.deepEqual(receipts,[{device:id,nonce}]);
   assert.match(catalog.instructions,/切换仅影响新请求/);
   const result=await fetch(base+'call',{method:'POST',headers:{...headers,'X-Muse-Device':id},
-    body:JSON.stringify({name:'task_status',arguments:{}})});
+    body:JSON.stringify({name:project.key+'__task_status',arguments:{}})});
   assert.equal(result.status,200);
   assert.equal((await result.json()).execution.deviceId,id);
   for(const target of ['','wrong']){
@@ -411,4 +411,48 @@ test('sidebar selects a folderless project, displays its chat and dispatches ope
   assert.equal(get('saveProject').hidden,true);
   assert.equal(get('otherFolders').children.length,1);
   assert.ok(!events.some(([a])=>a==='saveProject'||a==='library'));
+});
+
+test('Tem peers inherit verified links on folder join, refresh both ways and revoke without echoes',async t=>{
+  let group;
+  t.after(async()=>{await group?.close();x.dispose();y.dispose();a.close();b.close();delete require.cache[electron]});
+  const left=folder(t),right=folder(t),electron=require.resolve('electron');
+  require.cache[electron]={loaded:true,exports:{app:{getPath:()=>right}}};
+  const a=create(left,vault,()=>{}),b=create(right,vault,()=>{},async(_,packet)=>a.receive(packet));
+  const setup=require('./projects.cjs');
+  let picked;
+  const store=devices=>setup({test:true,devices,stop:async()=>{},send:(kind,v)=>{if(kind==='picked')picked=v}});
+  const x=store(a),y=store(b);
+
+  const links=Array.from({length:4},(_,i)=>({id:crypto.randomUUID(),title:'Chat '+i,connectorId:'c'+String(i).repeat(16)}));
+  const tem=x.current();
+  Object.assign(tem,{inbox:false,name:'Tem',root:left,folders:[left],threadLinks:links.slice(0,3)});
+  const inbox=y.current();
+  Object.assign(inbox,{root:right,folders:[right]});
+  x.sync();a.configure({name:'A',peers:''});
+  y.sync();b.configure({name:'B',peers:endpoint,code:a.code()});
+  await new Promise(setImmediate);await b.run();
+  assert.equal(y.routes().length,1);
+  await y.change('pickFolders');
+  await y.change('saveProject',{create:true,name:'Tem',join:tem.key,folders:picked});
+  const joined=y.current();
+  assert.equal(joined.mode,'ask');
+  assert.deepEqual(y.config(joined).connectorIds,links.slice(0,3).map(t=>t.connectorId));
+  await y.change('select',0);
+  assert.equal(y.routes().length,2);
+  const {residents}=await import('./residents.mjs');
+  group=await residents(y.routes().map(p=>({...y.config(p),enabled:[],servers:[],customSkills:[]})),()=>{});
+
+  const cat=(await group.route('GET','/v1/catalog'))[1];
+  assert.equal(cat.projects.length,2);
+  assert.ok(cat.tools.every(tool=>tool.name.startsWith('p')&&tool.name.includes('__')));
+  const call=async link=>(await group.route('POST','/v1/call',[JSON.stringify({name:tem.key+'__task_status',arguments:{connector_id:link.connectorId}})]))[0];
+  for(const link of links.slice(0,3))assert.equal(await call(link),200);
+  joined.threadLinks=[links[3]];y.sync();await b.run();
+  assert.ok(x.config(tem).connectorIds.includes(links[3].connectorId));
+  tem.threadLinks.shift();x.sync();await b.run();
+  group.bindings(y.routes().map(p=>y.bindings(p)));
+  assert.equal(await call(links[0]),403);
+  assert.equal(await call(links[1]),200);
+  assert.deepEqual(joined.threadLinks,[links[3]]);
 });

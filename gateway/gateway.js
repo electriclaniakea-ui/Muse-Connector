@@ -359,7 +359,9 @@ server.listen(LISTEN.port, LISTEN.host, () => {
 let resumeBridge;
 if(process.send&&skills)process.on('message',async msg=>{
   if(msg?.peerResponse){exchanges.get(msg.peerResponse)?.(msg.packet);return}
-  if(msg&&Object.hasOwn(msg,'deviceState')&&!msg.project){deviceState=msg.deviceState;return}
+  if(msg&&Object.hasOwn(msg,'deviceState')&&!msg.project){deviceState=msg.deviceState;
+    if(msg.workspaceBindings)(await skills)?.bindings?.(msg.workspaceBindings);
+    return}
   if(msg?.probeThreads===true){threadProbeUntil=Date.now()+30000;return}
   if(['add','remove','refresh','bindings'].includes(msg?.update)){
     try{

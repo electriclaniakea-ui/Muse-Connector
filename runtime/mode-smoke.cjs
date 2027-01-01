@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict');
-module.exports=async(ui,token,base,root,revoke)=>{
+module.exports=async(ui,token,base,root,revoke,prefix)=>{
  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
  const call=async(name,args={})=>{
-   const r=await fetch(base+'call',{headers,method:'POST',body:JSON.stringify({name,arguments:args})});
+   const r=await fetch(base+'call',{headers,method:'POST',body:JSON.stringify({name:prefix+name,arguments:args})});
    assert.equal(r.status,200);
    return JSON.parse((await r.json()).content[0].text);
  };
@@ -12,7 +12,7 @@ module.exports=async(ui,token,base,root,revoke)=>{
      await new Promise(r=>setTimeout(r,75));
      try{
        const catalog=await (await fetch(base+'catalog',{headers})).json();
-       if(catalog.mode===mode&&await ui('document.getElementById("mode").value==='+JSON.stringify(mode)))return catalog;
+       if(catalog.projects.find(p=>p.prefix===prefix)?.mode===mode&&await ui('document.getElementById("mode").value==='+JSON.stringify(mode)))return catalog;
      }catch{}
    }
    throw Error('mode '+mode);
@@ -107,7 +107,7 @@ module.exports=async(ui,token,base,root,revoke)=>{
  assert.equal(follow.automatic,true);
  assert.equal((await terminalOutcome(follow.id)).output.stdout.trim(),'42');
  const skill=(action,path,args)=>call('skill_resource',{skill:'study-guide',action,path,args});
- const disabled=await fetch(base+'call',{headers,method:'POST',body:JSON.stringify({name:'skill_resource',arguments:{skill:'sales-check',action:'list'}})});
+ const disabled=await fetch(base+'call',{headers,method:'POST',body:JSON.stringify({name:prefix+'skill_resource',arguments:{skill:'sales-check',action:'list'}})});
  assert.notEqual(disabled.status,200);
  assert.ok((await skill('list')).includes('scripts/outline.py'));
  assert.match(await skill('read','templates/outline.md'),/核心概念/);
@@ -173,7 +173,7 @@ module.exports=async(ui,token,base,root,revoke)=>{
  assert.match(inline.approvalReason,/inline-interpreter/);
  console.log('PASS desktop Cherry policy text operations, inline Python approval and exit 7');
  const read=await select('read');
- assert(!read.tools.some(t=>t.name==='edit_files'||t.name==='run_python'||t.name==='project_python'));
+ assert(!read.tools.some(t=>t.name===prefix+'edit_files'||t.name===prefix+'run_python'||t.name===prefix+'project_python'));
  await select('ask');
  const pending=await call('list_files');
  assert.equal(pending.state,'pending');

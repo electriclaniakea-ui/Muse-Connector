@@ -49,7 +49,7 @@ async function page(action,id,nonce,message){
   }
 }
 
-function create({open,find,persist,notify,resolveTitle}){
+function create({deviceId,open,find,persist,notify,resolveTitle}){
   let tail=Promise.resolve(),closed=false,current;
   function enqueue(key,link,checkOnly=false,upgrade=false){
     const {connectorId,id,title}=link;
@@ -105,7 +105,7 @@ function create({open,find,persist,notify,resolveTitle}){
           }
           if(!valid())return;
           if(ready!=='ready')return mark(ready==='busy'?'busy':'unavailable',stage);
-          const msg='Muse Connector 关联登记。请用 local_muse_connector 的 bin/multi_device.py register-thread 登记本旁聊，参数为 thread_id='+uuid+'、connector_id='+connectorId+'、项目 prefix='+key+'__。仅允许只读核对已绑定设备的实时 catalog 和更新旁聊路由，保留其他关联和旧任务回执，不执行电脑任务。无唯一匹配时不得猜测设备或覆盖原值。请确认登记结果，成功仅回复 MC_SAVED_ 拼接下列回执码，失败回复 MC_FAILED_ 拼接回执码。回执码 '+nonce;
+          const msg='Muse Connector 关联登记。请用 local_muse_connector 的 bin/multi_device.py register-thread 登记本旁聊，参数为 thread_id='+uuid+'、connector_id='+connectorId+'、项目 prefix='+key+'__'+(deviceId?.()?'，首次登记使用 --device '+deviceId():'')+'。已有相同关联保留原执行设备。仅允许只读核对已绑定设备的实时 catalog 和更新旁聊路由，保留其他关联和旧任务回执，不执行电脑任务。无唯一匹配时不得猜测设备或覆盖原值。请确认登记结果，成功仅回复 MC_SAVED_ 拼接下列回执码，失败回复 MC_FAILED_ 拼接回执码。回执码 '+nonce;
           // Persist uncertainty before clicking. Restarting must never replay a send.
           mark('unknown');
           const result=await invoke('submit',msg);

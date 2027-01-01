@@ -9,7 +9,7 @@ module.exports=async function verify(ui,root,base,token){
  }
  const check=expr=>wait(()=>ui(expr),expr)
  const get=async url=>(await fetch(url,{headers:{Authorization:'Bearer '+token}})).json()
- const catalog=async()=> (await get(base+'catalog')).skills.filter(t=>t.name.startsWith('custom-'))
+ const catalog=async()=> (await get(base+'catalog')).skills.filter(t=>t.name.includes('__custom-'))
  const category=fs.mkdtempSync(path.join(root,'中文分类-'))
  const folder=path.join(category,'test-skill')
  fs.mkdirSync(folder,{recursive:true})

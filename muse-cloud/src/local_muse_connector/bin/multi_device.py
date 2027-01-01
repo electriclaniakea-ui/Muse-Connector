@@ -529,6 +529,8 @@ def backfill_threads(devices, replica_dir=DEFAULT_REPLICA_DIR,
                 continue
             thread_id = thread_id.lower()
             connector_id = chat.get("connectorId")
+            if not connector_id or not chat.get("projectKey"):
+                continue  # bookmarks do not grant execution
             prefix = chat["projectKey"] + "__"
             key = (connector_id, prefix, chat["deviceId"])
             if thread_id in seen:
@@ -776,14 +778,14 @@ def verify_thread_target(device, catalog, connector_id, prefix):
     require = verify_catalog(device, catalog)
     if require is None:
         raise MultiDeviceError("catalog has no device identity; cannot use it for per-thread routing")
-    if catalog.get("mode") != "multi" or catalog.get("linked") is not True:
-        raise MultiDeviceError("catalog is not linked multi-project mode; connector permission cannot be verified")
+    if catalog.get("protocol") != "workspace-v2" and not (catalog.get("mode") == "multi" and catalog.get("linked") is True):
+        raise MultiDeviceError("catalog has no workspace routing metadata; connector permission cannot be verified")
     projects = [p for p in catalog.get("projects", [])
                 if isinstance(p, dict) and p.get("prefix") == prefix]
     if len(projects) != 1:
         raise MultiDeviceError("project prefix not uniquely present on this device; keeping the previous target")
     project = projects[0]
-    if connector_id not in (project.get("connectorIds") or []):
+    if project.get("blocked") or connector_id not in (project.get("connectorIds") or []):
         raise MultiDeviceError("connector_id is not authorised for this project on this device; keeping the previous target")
     tools = [t.get("name") for t in catalog.get("tools", []) if isinstance(t, dict)]
     if not any(isinstance(n, str) and n.startswith(prefix) for n in tools):
@@ -835,6 +837,11 @@ def register_thread(thread_id, connector_id, prefix, devices, device_selector=No
     """
     thread_id = _validate_thread_id(thread_id)
     connector_id, prefix = _validate_connector(connector_id, prefix)
+    previous = read_state(path)["threads"].get(thread_id)
+    if previous and previous["connector_id"] == connector_id and previous["prefix"] == prefix:
+        current = _device_by_id(devices, previous["device_id"])
+        verify_thread_target(current, fetch_catalog(current, transport), connector_id, prefix)
+        return previous
     if device_selector:
         return set_thread_target(thread_id, select_device(devices, device_selector),
                                  connector_id, prefix, path, transport, devices=devices)
@@ -1178,6 +1185,21 @@ def self_test():
         except MultiDeviceError:
             assert thread_c not in read_state(state)["threads"]
             checks.append("ambiguous registration: ask, nothing saved")
+        def peers(device, *args, **kwargs):
+            status, catalog = ambiguous(device, *args, **kwargs)
+            catalog.pop("mode")
+            catalog.pop("linked")
+            catalog["protocol"] = "workspace-v2"
+            return status, catalog
+        peer_state = state.with_name("peers.json")
+        def enroll(name):
+            return register_thread(thread_c, "conn-a-0001", "paaaa__", [fake_a, fake_b],
+                                   device_selector=name, path=peer_state, transport=peers)
+        original = enroll("FakeB")
+        assert original["device_id"] == fake_b["device_id"] and enroll("FakeA") == original
+        switched = set_thread_target(thread_c, fake_a, "conn-a-0001", "paaaa__", peer_state, peers)
+        assert switched["device_id"] == fake_a["device_id"] and enroll("FakeB") == switched
+        checks.append("equal peers: preserve target on registration, switch explicitly")
         # Concurrent registration of two more threads: both persist.
         thread_d = "44444444-4444-4444-8444-444444444444"
         thread_e = "55555555-5555-4555-8555-555555555555"

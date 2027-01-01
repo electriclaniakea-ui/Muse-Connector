@@ -1,8 +1,8 @@
 const fs=require('node:fs'), path=require('node:path'),assert=require('node:assert/strict');
-module.exports=async(ui,token,root,base)=>{
+module.exports=async(ui,token,root,base,prefix)=>{
   const draft=require('../evaluation/course-draft.json');
   async function call(name,args={}){
-    const r=await fetch(base+'call',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({name,arguments:args})});
+    const r=await fetch(base+'call',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({name:prefix+name,arguments:args})});
     assert.equal(r.status,200);
     const data=JSON.parse((await r.json()).content[0].text);
     if(name==='inbox_list'){

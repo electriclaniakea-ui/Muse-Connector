@@ -37,13 +37,30 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
  for(const p of model.projects)if(p.root===defaultRoot)p.inbox=true;
  registry.migrate(model.projects);
  for(const p of model.projects)for(const t of registry.links(p))if(t.receipt?.state==='queued')t.receipt.state='unavailable';
- const linked=()=>model.projects.filter(p=>registry.links(p).length);
- if(linked().length)model.useLinks=true;
- const routes=()=>model.useLinks?linked():[current()].filter(Boolean);
+ delete model.useLinks;
+ const routes=()=>model.projects.filter(p=>p.folders.length);
+ // Derive on read. Never publish a peer's links back as local registrations.
+ function bindings(p,view=devices?.view?.()){
+   const links=new Map(),conflicts=new Set();
+   function add(t){
+     const id=t.receipt?.target||t.resolvedId||t.id;
+     const old=links.get(t.connectorId);
+     if(old&&!old.id.startsWith('local:')&&!id.startsWith('local:')&&old.id!==id)conflicts.add(t.connectorId);
+     if(!old||old.id.startsWith('local:'))links.set(t.connectorId,{id,title:t.title,connectorId:t.connectorId});
+   }
+   registry.links(p).forEach(add);
+   if(view?.enabled)for(const item of view.projects||[]){
+     if(!item.locations.some(l=>l.deviceId===view.id&&l.projectKey===p.key))continue;
+     for(const t of item.chats||[])if(t.deviceId!==view.id&&t.connectorId&&t.id&&!t.id.startsWith('local:')&&
+       item.locations.some(l=>l.deviceId===t.deviceId&&l.projectKey===t.projectKey))add(t);
+   }
+   const connectorRoutes=[...links.values()].filter(t=>!conflicts.has(t.connectorId)).map(({title,connectorId})=>({title,connectorId}));
+   return {key:p.key,name:p.name,connectorRoutes,connectorIds:connectorRoutes.map(t=>t.connectorId),blocked:!!conflicts.size&&!connectorRoutes.length};
+ }
  // Persist the last explicitly connected project, not a settings page visit.
  let startup=current()?.key;
  const remember=p=>{startup=p.key;persist()};
- const config=p=>({useLinks:!!model.useLinks,connectorIds:registry.links(p).map(x=>x.connectorId),connectorRoutes:registry.links(p).map(({title,connectorId})=>({title,connectorId})),key:p.key,name:p.name,folders:p.folders,mode:p.mode,enabled:p.enabled,customSkills:sources.approved(p),
+ const config=p=>({...bindings(p),folders:p.folders,mode:p.mode,enabled:p.enabled,customSkills:sources.approved(p),
    servers:servers(p).filter(s=>s.allowed.length).map(s=>({...s,tools:s.tools.filter(t=>s.allowed.includes(t.name))}))});
  const sources=require('./skill-source-manager.cjs').manager(model,onSkillChange||(()=>{}));
  async function updateSources(action='refreshSkills',id,folders){
@@ -54,7 +71,7 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
  }
  const persist=()=>{
    if(!test){
-     fs.writeFileSync(file+'.tmp',JSON.stringify({...model,active:model.projects.findIndex(p=>p.key===startup),autoConnect:find(startup)?model.autoConnect:false}));
+     fs.writeFileSync(file+'.tmp',JSON.stringify({...model,active:model.projects.findIndex(p=>p.key===startup),autoConnect:model.autoConnect}));
      fs.renameSync(file+'.tmp',file);
    }
  };
@@ -349,7 +366,7 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
          if(!old)throw Error('原关联已变化，请重新选择。');
          if(!registry.links(p).some(t=>t.id===old.id))p.threadLinks=[...registry.links(p),{id:old.id,title:old.title,connectorId:old.connectorId}];
        }else registry.register(model.projects,p,item.title,item.id);
-       model.useLinks=true;
+       
      }
      catch(e){return send('threadNotice',e.message)}
      const link=registry.links(p).find(t=>t.id===item.id);
@@ -407,7 +424,7 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
        return send('threadError','列表已变化，请刷新后重选。');
      const link=registry.addChoice(model.projects,p,item.title,item.reuse);
      selection=null;
-     model.useLinks=true;
+     
      sync();
      send('threadAdded',{key:p.key,title:item.title});
      return {key:p.key,link};
@@ -549,5 +566,5 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
    }
    if(changed)sync();
  }
- return {refreshLinks:()=>{devices?.publish(model.projects);present()},workspace,present,selectedProject,applyNames,resolveTitle,routes,usesLinks:()=>!!model.useLinks,remember,find,config,installLocal,updateSources,customSkills:sources.approved,dispose:()=>{unwatch();sources.close()},change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
+ return {refreshLinks:()=>{devices?.publish(model.projects);present()},workspace,present,selectedProject,applyNames,resolveTitle,routes,bindings,remember,find,config,installLocal,updateSources,customSkills:sources.approved,dispose:()=>{unwatch();sources.close()},change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
 };

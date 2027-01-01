@@ -22,7 +22,7 @@ function refreshDevices(merged=false){
   const snapshot=devices.view();
   send('devices',snapshot);
   if(merged||!snapshot.enabled)projects?.present();
-  if(worker?.connected&&!worker.stopping)worker.send({deviceState:deviceInfo()});
+  if(worker?.connected&&!worker.stopping)worker.send({deviceState:deviceInfo(),workspaceBindings:projects?.routes().map(p=>projects.bindings(p,snapshot))});
 }
 const online=new Set(),pythonGrants=new Set();
 function publish(){
@@ -115,15 +115,12 @@ function toggle(){
   if(closing)return;
   if(worker){stopWorker();return}
   if(!projects.current()){send('state','off');return}
-  if(!projects.usesLinks()&&!fs.statSync(projects.current().root,{throwIfNoEntry:false})?.isDirectory()){
-    send('state','failed');send('notice','项目目录不可用，请重新选择文件夹。');return;
-  }
   const child=worker=fork(path.join(__dirname,'../gateway/gateway.js'),['--skills','--inbox','--desktop-mcp'],{
     execPath:'node.exe',windowsHide:true,silent:true,env:{...process.env,...(smokeAppData?{LOCALAPPDATA:smokeAppData}:{}),MUSE_PROJECT:projects.current().root,MUSE_FOLDERS:JSON.stringify(projects.current().folders),MUSE_MODE:projects.current().mode,MUSE_BACKUP:path.join(app.getPath('userData'),'.undo'),MUSE_ENABLED:JSON.stringify(projects.current().enabled),GATEWAY_PORT:test?smokePort:'4097'}});
   send('state','connecting');
   const initial=projects.config(projects.current());
   child.initializing=true;
-  child.send({deviceState:deviceInfo(),project:projects.usesLinks()?projects.routes().map(projects.config):initial});
+  child.send({deviceState:deviceInfo(),project:projects.routes().map(projects.config)});
   child.stdout.resume();child.stderr.resume();
   child.on('message',r=>{
     if(worker!==child)return;
@@ -142,7 +139,7 @@ function toggle(){
       send('state',r.ready?'online':'failed');
       if(!r.ready)child.kill();else{
         for(const key of r.keys||[initial.key])online.add(key);
-        if(r.failures?.length)send('notice','部分关联项目目录不可用，请检查项目设置。');
+        if(r.failures?.length)send('notice','部分项目目录不可用，请检查项目设置。');
         const p=projects.find(initial.key);if(p)projects.remember(p);publish();
       }
     }else {projects.record(r);if(r.projectKey===projects.current()?.key)send('event',r)}
@@ -266,7 +263,7 @@ app.whenReady().then(async()=>{
     await disable(p);
     paused.add(p.key);
   }});
-  if(!test&&!checking)receipts=require('./route-receipt.cjs').create({
+  if(!test&&!checking)receipts=require('./route-receipt.cjs').create({deviceId:()=>devices?.view()?.id,
     find:projects.find,persist:projects.persist,resolveTitle:projects.resolveTitle,
     notify:()=>{
       try{projects.refreshLinks()}catch{send('notice','旁聊同步暂时不可用。')}
@@ -286,9 +283,9 @@ app.whenReady().then(async()=>{
       const registration=await projects.change(action,value);
       // Route delivery is independent of the local gateway's availability.
       if((action==='registerThread'||action==='addThread')&&registration)receipts?.enqueue(registration.key,registration.link);
-      if(worker&&!worker.stopping&&!projects.selectedProject()?.folderless&&projects.usesLinks()&&['registerThread','addThread','unlinkThread'].includes(action)){
-        const routes=projects.routes().map(projects.config);
-        await updateWorker(worker,'bindings',{project:routes.map(({key,connectorIds,connectorRoutes})=>({key,connectorIds,connectorRoutes}))});
+      if(worker&&!worker.stopping&&['saveProject','registerThread','addThread','unlinkThread'].includes(action)){
+        const routes=projects.routes().map(p=>projects.bindings(p));
+        await updateWorker(worker,'bindings',{project:routes});
         for(const key of [...online])if(!routes.some(r=>r.key===key))await disable(projects.find(key));
         for(const {key} of routes)if(!online.has(key)){
           try{await enable(projects.find(key))}catch{send('notice','关联已保存，项目目录暂不可用。')}
@@ -306,11 +303,11 @@ app.whenReady().then(async()=>{
       const restart=[...paused];paused.clear();
       for(const key of restart){
         const p=projects.find(key);
-        if(p&&worker&&!worker.stopping&&(!projects.usesLinks()||projects.routes().includes(p))){
+        if(p&&worker&&!worker.stopping&&projects.routes().includes(p)){
           try{await enable(p)}catch{send('notice','项目未能重新启用，请检查目录和权限。')}
         }
       }
-      if(worker&&!worker.stopping&&!online.size&&restart.length&&(!projects.usesLinks()||!projects.current()))await stopWorker();
+      if(worker&&!worker.stopping&&!online.size&&restart.length&&!projects.current())await stopWorker();
       publish();
     }
   }
@@ -421,7 +418,6 @@ app.whenReady().then(async()=>{
     if(action==='toggle'){
       if(value&&(value!==projects.current()?.key||worker))return;
       if(!projects.current())return send('notice','请先新建项目。');
-      if(!worker && !projects.usesLinks() && !require('node:fs').lstatSync(projects.current().root,{throwIfNoEntry:false})?.isDirectory())return send('notice','目录已变更，请重新选择。');
       if(!test&&pairing&&!fs.existsSync(pairKey)){pairing.open();return}
       toggle();return;
     }
@@ -559,7 +555,7 @@ app.whenReady().then(async()=>{
       }
       if(installLocal){
         const expected=require('../MCP/catalog.cjs').configs.map(s=>s.id);
-        if(projects.servers().length!==expected.length||projects.servers().some(s=>s.allowed.length)||result.tools.some(t=>/^mcp_(background|light|rdp)__/.test(t.name)))throw Error('unexpected desktop grants');
+        if(projects.servers().length!==expected.length||projects.servers().some(s=>s.allowed.length)||result.tools.some(t=>/^mcp_(background|light|rdp)__/.test(t.name.slice(projects.current().key.length+2))))throw Error('unexpected desktop grants');
         const waitUI=async expr=>{
           for(let i=0;i<80;i++){if(await ui(expr))return;await new Promise(resolve=>setTimeout(resolve,50))}
           throw Error(expr)
@@ -593,13 +589,13 @@ app.whenReady().then(async()=>{
           for(let i=0;i<120&&pythonGrants.has(id);i++)await new Promise(r=>setTimeout(r,50));
           if(pythonGrants.has(id))throw Error('Python grant still active');
         }
-      });
-      await require('./word-smoke.cjs')(ui,token,projects.current().root,base);
+      },projects.current().key+'__');
+      await require('./word-smoke.cjs')(ui,token,projects.current().root,base,projects.current().key+'__');
       await ui("document.getElementById('library').click()");
       await new Promise(resolve=>setTimeout(resolve,250));
       console.log('LIBRARY',await ui("JSON.stringify([libraryPage.hidden,skills.children.length,mode.value])"));
       await stopWorker();
-      try{await require('./mcp-smoke.cjs')(ui,token,base)}catch(e){console.error('MCP Error:',e.message);win.close();app.exit(1);return}
+      try{await require('./mcp-smoke.cjs')(ui,token,base,projects.current().key+'__')}catch(e){console.error('MCP Error:',e.message);win.close();app.exit(1);return}
       await ui("document.getElementById('done').click()");
       await new Promise(resolve=>setTimeout(resolve,250));
       console.log('RETURN',await ui('libraryPage.hidden'));

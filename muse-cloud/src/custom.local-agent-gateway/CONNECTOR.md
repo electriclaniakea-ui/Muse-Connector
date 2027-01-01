@@ -30,3 +30,5 @@ python3 "$G" call-tool list_files --args '{}'
 ```json
 {"provider":"local-agent-gateway","auth_scheme":"api_key","placement":"bearer_header","api_hosts":["<your-host>.tail<your-tailnet>.ts.net"]}
 ```
+
+所有设备统一使用 workspace-v2。即使只有一个项目也使用该设备实时目录的 prefix。connectorIds 为空时不得猜测编号。自动登记使用消息携带的 --device，已有相同路由保留原设备，明确切换用 switch-thread。
