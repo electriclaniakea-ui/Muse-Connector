@@ -1,0 +1,30 @@
+name: Runtime regression tests
+on:
+  pull_request:
+    paths:
+      - 'muse-cloud/src/local_muse_connector/**'
+      - 'muse-cloud/test_runtime_cache.py'
+      - 'runtime/**'
+      - 'gateway/**'
+      - '.github/workflows/runtime-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'muse-cloud/src/local_muse_connector/**'
+      - 'muse-cloud/test_runtime_cache.py'
+      - 'runtime/**'
+      - 'gateway/**'
+      - '.github/workflows/runtime-tests.yml'
+permissions:
+  contents: read
+jobs:
+  python-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B muse-cloud/test_runtime_cache.py
