@@ -39,7 +39,12 @@ TAILSCALE_BIN = "/opt/hatch/bin/tailscale"
 # A directory refresh younger than this is reused instead of re-pulling
 # /v1/workspace on every routing call; enrolment still happens automatically
 # on the first call and whenever the registry goes stale.
-DIRECTORY_TTL_SECS = 60\n# Tool schemas and workspace routing metadata change far less often than tasks.\n# Cache only the public catalog snapshot; every actual tool call is still\n# authorised by the target device gateway.\nCATALOG_TTL_SECS = 45\nDEFAULT_CATALOG_CACHE = Path.home() / "workspace" / "private" / "muse-connector" / "catalog-cache.json"
+DIRECTORY_TTL_SECS = 60
+# Tool schemas and workspace routing metadata change far less often than tasks.
+# Cache only the public catalog snapshot; every actual tool call is still
+# authorised by the target device gateway.
+CATALOG_TTL_SECS = 45
+DEFAULT_CATALOG_CACHE = Path.home() / "workspace" / "private" / "muse-connector" / "catalog-cache.json"
 # An online=true flag whose last-seen timestamp is older than this is stale
 # and must not be treated as online.
 ONLINE_STALE_SECS = 600
