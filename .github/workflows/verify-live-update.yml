@@ -1,0 +1,42 @@
+name: Verify live Windows update
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [release-win/probe-update.cjs]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 56f4ce06afd4b6f53ec5678062f3cc27afd91cc6
+          path: previous-build
+          persist-credentials: false
+          sparse-checkout: release-win
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: npm ci --prefix runtime
+      - run: node runtime/node_modules/electron/install.js
+      - name: Verify live manifest and patch selection in Electron
+        shell: pwsh
+        run: |
+          $previous=(Get-Content -Raw release-win/release.json | ConvertFrom-Json).previous
+          if($previous -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid previous version'}
+          if((Get-Content -Raw previous-build/release-win/release.json | ConvertFrom-Json).version -ne $previous){throw "Wrong updater version"}
+          $probe=(Resolve-Path release-win/probe-update.cjs).Path
+          $updater=(Resolve-Path previous-build/release-win/updater.cjs).Path
+          for($i=0;$i -lt 4;$i++){
+            & ./runtime/node_modules/electron/dist/electron.exe "$probe" "$updater" | Out-Host
+            if($LASTEXITCODE -eq 0){exit 0}
+            Start-Sleep -Seconds 15
+          }
+          throw 'Live update check failed'
+
