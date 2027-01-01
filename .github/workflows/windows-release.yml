@@ -40,6 +40,7 @@ jobs:
       - run: New-Item -ItemType Directory -Force Muse-Inbox
       - run: node --test runtime/device-sync-smoke.cjs runtime/pairing-test.cjs
       - run: node release-win/build.cjs
+      - run: python -B muse-cloud/test_runtime_cache.py
       - run: python -B muse-cloud/test_cloud.py
       - run: Copy-Item muse-cloud/Muse-Connector-Cloud.zip release-win/Muse-Connector-Cloud.zip
       - run: ./release-win/tools/nsis/makensis.exe /INPUTCHARSET UTF8 /V2 release-win/installer.nsi
