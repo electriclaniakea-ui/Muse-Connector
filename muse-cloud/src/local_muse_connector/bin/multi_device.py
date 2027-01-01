@@ -855,7 +855,7 @@ def set_thread_target(thread_id, device, connector_id, prefix,
     refresh_directory_best_effort(devices or [device], transport=transport)
     before = read_state(path)["threads"].get(thread_id)
     expected = before.get("revision", 0) if before else 0
-    project = verify_thread_target(device, fetch_catalog(device, transport),
+    project = verify_thread_target(device, fetch_catalog(device, transport, force=True),
                                    connector_id, prefix)
     def apply(state):
         current = state["threads"].get(thread_id)
@@ -888,7 +888,7 @@ def register_thread(thread_id, connector_id, prefix, devices, device_selector=No
     matches, errors = [], []
     for device in devices:
         try:
-            verify_thread_target(device, fetch_catalog(device, transport),
+            verify_thread_target(device, fetch_catalog(device, transport, force=True),
                                  connector_id, prefix)
             matches.append(device)
         except Exception as e:  # per-device probe; ambiguity handled below
@@ -906,7 +906,7 @@ def _catalog_prefix_for(device, connector_id, name, folders, transport):
     merged Muse-Inbox logical key. Exactly one catalog project must carry
     this connector and match the name or a folder; otherwise ask.
     """
-    catalog = fetch_catalog(device, transport)
+    catalog = fetch_catalog(device, transport, force=True)
     if verify_catalog(device, catalog) is None:
         raise MultiDeviceError("catalog has no device identity; keeping the previous target")
     hits = []
