@@ -40,6 +40,11 @@ TAILSCALE_BIN = "/opt/hatch/bin/tailscale"
 # /v1/workspace on every routing call; enrolment still happens automatically
 # on the first call and whenever the registry goes stale.
 DIRECTORY_TTL_SECS = 60
+# Tool schemas and workspace routing metadata change far less often than tasks.
+# Cache only the public catalog snapshot; every actual tool call is still
+# authorised by the target device gateway.
+CATALOG_TTL_SECS = 45
+DEFAULT_CATALOG_CACHE = Path.home() / "workspace" / "private" / "muse-connector" / "catalog-cache.json"
 # An online=true flag whose last-seen timestamp is older than this is stale
 # and must not be treated as online.
 ONLINE_STALE_SECS = 600
@@ -766,10 +771,50 @@ def get_thread_route(thread_id, path=DEFAULT_STATE):
         raise MultiDeviceError("thread has no registered device route; register it explicitly first")
     return route
 
-def fetch_catalog(device, transport=real_transport):
+def _catalog_cache_key(device):
+    return str(device["device_id"]) + "|" + str(device["host"]).lower()
+
+def fetch_catalog(device, transport=real_transport, force=False,
+                  ttl=CATALOG_TTL_SECS, cache_path=None):
+    """Read a short-lived, private catalog snapshot across CLI invocations.
+
+    Registration/switching forces a live read. Normal task routing reuses the
+    snapshot for a short window. This is a performance cache, never an
+    execution grant: /v1/call still reaches the target gateway, which checks
+    the live device, project, connector and tool permissions.
+    """
+    cache_path = Path(cache_path) if cache_path else DEFAULT_CATALOG_CACHE
+    key = _catalog_cache_key(device)
+    if transport is real_transport and not force:
+        try:
+            with _state_lock(cache_path):
+                cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {"version": 1, "entries": {}}
+                row = cache.get("entries", {}).get(key)
+                if (cache.get("version") == 1 and isinstance(row, dict)
+                        and isinstance(row.get("catalog"), dict)
+                        and isinstance(row.get("saved_at"), (int, float))
+                        and time.time() - row["saved_at"] <= ttl):
+                    return copy.deepcopy(row["catalog"])
+        except Exception:
+            # A corrupt or unavailable cache is a miss; never trust it.
+            pass
     status, catalog = transport(device, "GET", "/v1/catalog")
     if status != 200 or not isinstance(catalog, dict):
         raise MultiDeviceError(f"catalog failed with HTTP {status}; keeping the previous target")
+    if transport is real_transport:
+        try:
+            with _state_lock(cache_path):
+                cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {"version": 1, "entries": {}}
+                if not isinstance(cache, dict) or cache.get("version") != 1 or not isinstance(cache.get("entries"), dict):
+                    cache = {"version": 1, "entries": {}}
+                cache["entries"][key] = {"saved_at": time.time(), "catalog": catalog}
+                # Bound growth when devices are removed/repaired.
+                if len(cache["entries"]) > 64:
+                    cache["entries"] = dict(list(cache["entries"].items())[-64:])
+                _save_state_unlocked(cache_path, cache)
+        except Exception:
+            # Cache persistence must never block a live, successful request.
+            pass
     return catalog
 
 def verify_thread_target(device, catalog, connector_id, prefix):
@@ -815,7 +860,7 @@ def set_thread_target(thread_id, device, connector_id, prefix,
     refresh_directory_best_effort(devices or [device], transport=transport)
     before = read_state(path)["threads"].get(thread_id)
     expected = before.get("revision", 0) if before else 0
-    project = verify_thread_target(device, fetch_catalog(device, transport),
+    project = verify_thread_target(device, fetch_catalog(device, transport, force=True),
                                    connector_id, prefix)
     def apply(state):
         current = state["threads"].get(thread_id)
@@ -840,7 +885,7 @@ def register_thread(thread_id, connector_id, prefix, devices, device_selector=No
     previous = read_state(path)["threads"].get(thread_id)
     if previous and previous["connector_id"] == connector_id and previous["prefix"] == prefix:
         current = _device_by_id(devices, previous["device_id"])
-        verify_thread_target(current, fetch_catalog(current, transport), connector_id, prefix)
+        verify_thread_target(current, fetch_catalog(current, transport, force=True), connector_id, prefix)
         return previous
     if device_selector:
         return set_thread_target(thread_id, select_device(devices, device_selector),
@@ -848,7 +893,7 @@ def register_thread(thread_id, connector_id, prefix, devices, device_selector=No
     matches, errors = [], []
     for device in devices:
         try:
-            verify_thread_target(device, fetch_catalog(device, transport),
+            verify_thread_target(device, fetch_catalog(device, transport, force=True),
                                  connector_id, prefix)
             matches.append(device)
         except Exception as e:  # per-device probe; ambiguity handled below
@@ -866,7 +911,7 @@ def _catalog_prefix_for(device, connector_id, name, folders, transport):
     merged Muse-Inbox logical key. Exactly one catalog project must carry
     this connector and match the name or a folder; otherwise ask.
     """
-    catalog = fetch_catalog(device, transport)
+    catalog = fetch_catalog(device, transport, force=True)
     if verify_catalog(device, catalog) is None:
         raise MultiDeviceError("catalog has no device identity; keeping the previous target")
     hits = []
