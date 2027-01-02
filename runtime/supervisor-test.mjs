@@ -67,7 +67,7 @@ async function stop(){
   const exit=once(child,'exit');
   child.send({stop:true});await exit;
 }
-const timeout=setTimeout(()=>{child?.kill();process.exit(2)},45000);
+const timeout=setTimeout(()=>{child?.kill();process.exit(2)},120000);
 try{
   await attach();
   const catalog=await request('catalog');
@@ -87,9 +87,11 @@ try{
   await attach();
   assert.equal((await request('catalog/revision')).revision,current.revision);
   let status;
-  for(let i=0;i<80;i++){
+  // Cold PowerShell startup on hosted Windows runners can exceed eight seconds.
+  const finishBy=Date.now()+60000;
+  while(Date.now()<finishBy){
     status=await call('task_status',{id:job.id});
-    if(status.state==='completed')break;
+    if(!['queued','preparing','running'].includes(status.state))break;
     await delay(100);
   }
   assert.equal(status.state,'completed',JSON.stringify(status));
