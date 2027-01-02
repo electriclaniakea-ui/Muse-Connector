@@ -99,8 +99,13 @@ function updateDraft(r){
   send('draft',r);
   if(head&&pending&&worker&&pending.id!==r.autoNext&&!pending.running)showReview();
 }
-app.on('second-instance',()=>win?.show());
-const send=(kind,data)=>{if(win&&!win.isDestroyed())win.webContents.send('update',{kind,data})};
+let hideOnClose;
+const send=(kind,data)=>{
+  if(win&&!win.isDestroyed()){
+    hideOnClose?.update?.(kind,data);
+    win.webContents.send('update',{kind,data});
+  }
+};
 function stopWorker(){
   const child=worker;
   if(!child)return Promise.resolve();
@@ -115,8 +120,8 @@ function toggle(){
   if(closing)return;
   if(worker){stopWorker();return}
   if(!projects.current()){send('state','off');return}
-  const child=worker=fork(path.join(__dirname,'../gateway/gateway.js'),['--skills','--inbox','--desktop-mcp'],{
-    execPath:'node.exe',windowsHide:true,silent:true,env:{...process.env,...(smokeAppData?{LOCALAPPDATA:smokeAppData}:{}),MUSE_PROJECT:projects.current().root,MUSE_FOLDERS:JSON.stringify(projects.current().folders),MUSE_MODE:projects.current().mode,MUSE_BACKUP:path.join(app.getPath('userData'),'.undo'),MUSE_ENABLED:JSON.stringify(projects.current().enabled),GATEWAY_PORT:test?smokePort:'4097'}});
+  const child=worker=fork(path.join(__dirname,'supervisor.cjs'),[],{
+    execPath:'node.exe',windowsHide:true,silent:true,env:{...process.env,MUSE_JOURNAL:path.join(app.getPath('userData'),'runtime-state'),...(smokeAppData?{LOCALAPPDATA:smokeAppData}:{}),MUSE_PROJECT:projects.current().root,MUSE_FOLDERS:JSON.stringify(projects.current().folders),MUSE_MODE:projects.current().mode,MUSE_BACKUP:path.join(app.getPath('userData'),'.undo'),MUSE_ENABLED:JSON.stringify(projects.current().enabled),GATEWAY_PORT:test?smokePort:'4097'}});
   send('state','connecting');
   const initial=projects.config(projects.current());
   child.initializing=true;
@@ -124,6 +129,10 @@ function toggle(){
   child.stdout.resume();child.stderr.resume();
   child.on('message',r=>{
     if(worker!==child)return;
+    if(r.runtimeRestarting){
+      child.initializing=true;online.clear();pythonGrants.clear();publish();
+      send('state','connecting');return;
+    }
     if(r.peerRequest){
       const reply=packet=>{if(child.connected)child.send({peerResponse:r.peerRequest,packet:packet||null})};
       if(r.discovery)Promise.resolve(devices?.serve(r.discovery)).then(reply,()=>reply(null));
@@ -138,6 +147,7 @@ function toggle(){
       child.initializing=false;
       send('state',r.ready?'online':'failed');
       if(!r.ready)child.kill();else{
+        online.clear();
         for(const key of r.keys||[initial.key])online.add(key);
         if(r.failures?.length)send('notice','部分项目目录不可用，请检查项目设置。');
         const p=projects.find(initial.key);if(p)projects.remember(p);publish();
@@ -154,7 +164,7 @@ function toggle(){
   });
 }
 app.whenReady().then(async()=>{
-  win=new BrowserWindow({icon:path.join(__dirname,'muse.ico'),width:1340,height:860,minWidth:960,minHeight:600,paintWhenInitiallyHidden:true,show:!test&&!checking,autoHideMenuBar:true,
+  win=new BrowserWindow({icon:path.join(__dirname,'muse.ico'),width:1340,height:860,minWidth:960,minHeight:600,paintWhenInitiallyHidden:true,show:false,autoHideMenuBar:true,
     webPreferences:{sandbox:true,contextIsolation:true,preload:path.join(__dirname,'panel.cjs')}});
   const local=win.webContents;
   local.on('will-navigate',e=>e.preventDefault());
@@ -175,11 +185,23 @@ app.whenReady().then(async()=>{
   web.setWindowOpenHandler(()=>{send('notice','弹窗已拦截，可在浏览器中继续');return {action:'deny'}});
   web.on('will-navigate',(e,url)=>{if(new URL(url).origin!=='https://muse.ai'){e.preventDefault();send('notice','跨站登录请使用浏览器入口')}});
   web.on('did-fail-load',(_e,code,_d,_url,main)=>{if(main&&code!==-3)send('notice','网页未载入，请重试或打开浏览器')});
+  let explicitExit=false;
+  hideOnClose=!test&&!checking&&require('./tray.cjs')(require('electron'),win,
+    ()=>projects?.general(),()=>{explicitExit=true;win.close()});
   win.on('close',event=>{
+    if(!closing&&hideOnClose&&hideOnClose()){event.preventDefault();return}
+    if(!closing&&projects&&!test&&!checking){
+      const p=projects.general();
+      try{projects.saveLayout({...(p.rememberWindow===false?{}:{bounds:win.getNormalBounds(),maximized:win.isMaximized()}),compact:p.rememberRail!==false&&railWidth===56})}catch{send('notice','窗口布局未保存。')}
+    }
     if(!worker)return;
     event.preventDefault();
     if(closing)return;
     closing=true;
+    if(!explicitExit&&!test&&!win.museInstallingUpdate&&(projects.autoConnect()||active.size||pending?.running)&&worker.connected&&!worker.stopping){
+      worker.disconnect();worker=null;
+      setImmediate(()=>{if(!win.isDestroyed())win.close()});return;
+    }
     stopWorker().then(()=>{if(!win.isDestroyed())win.close()});
   });
   let receipts;
@@ -212,7 +234,10 @@ app.whenReady().then(async()=>{
         if(win.isMinimized())win.restore();
         win.show();win.focus();
         if(review)showReview();
-      },(r,action)=>!closing&&pending===r&&decideReview(action,r.id),fail);
+      },(r,action)=>!closing&&pending===r&&decideReview(action,r.id),fail,()=>{
+        const p=projects?.general()||{};
+        return {...p,muted:p.quietFocus&&win.isFocused()};
+      });
     }catch{fail()}
   }
   const threadWeb=checking&&test?{getURL:()=> 'https://muse.ai/',executeJavaScriptInIsolatedWorld:(...args)=>web.executeJavaScriptInIsolatedWorld(...args)}:web;
@@ -263,6 +288,24 @@ app.whenReady().then(async()=>{
     await disable(p);
     paused.add(p.key);
   }});
+  function layout(reset=false){
+    const p=projects.general(),saved=reset?{}:p.layout||{};
+    const screen=require('electron').screen;
+    const b=p.rememberWindow!==false&&saved.bounds;
+    if(b&&[b.x,b.y,b.width,b.height].every(Number.isSafeInteger)&&b.width>=960&&b.height>=600){
+      const a=screen.getDisplayMatching(b).workArea;
+      const width=Math.min(b.width,a.width),height=Math.min(b.height,a.height);
+      win.setBounds({width,height,x:Math.max(a.x,Math.min(b.x,a.x+a.width-width)),y:Math.max(a.y,Math.min(b.y,a.y+a.height-height))});
+      if(saved.maximized)win.maximize();
+    }else if(reset){
+      if(win.isMaximized())win.unmaximize();
+      const a=screen.getDisplayMatching(win.getBounds()).workArea;
+      win.setSize(Math.min(1340,a.width),Math.min(860,a.height));win.center();
+    }
+    railWidth=p.rememberRail!==false&&saved.compact?56:292;
+    resize();send('railWidth',railWidth);
+  }
+  win.on('blur',()=>{if(!closing&&projects.general().quietFocus)notices?.sync(pending)});
   if(!test&&!checking)receipts=require('./route-receipt.cjs').create({deviceId:()=>devices?.view()?.id,
     find:projects.find,persist:projects.persist,resolveTitle:projects.resolveTitle,
     notify:()=>{
@@ -314,10 +357,29 @@ app.whenReady().then(async()=>{
   const deferred=[];
   function complete(){busy=false;deferred.shift()?.()}
   const update=app.isPackaged&&!test&&!checking&&fs.existsSync(path.join(__dirname,'../updater.cjs'))
-    ?require('../updater.cjs').create(app,win,send):null;
-  if(update)setTimeout(()=>{if(!win.isDestroyed())void update('auto')},12000).unref();
+    ?require('../updater.cjs').create(app,win,send,require('electron'),()=>!!(closing||pending||active.size||queue.size||busy||worker?.initializing||worker?.stopping)):null;
   ipcMain.on('action',function handle(e,action,value){
     if(e.sender!==local||e.senderFrame!==local.mainFrame)return;
+    if(action==='general'){
+      try{projects.setGeneral(value);
+        if(value.key.startsWith('notify')||value.key==='quietFocus'){notices?.reset();notices?.sync(pending)}
+        send('notice','常规设置已保存。')}
+      catch{projects.present();send('notice','无法保存，请检查本机数据目录。')}
+      return;
+    }
+    if(action==='resetLayout'){layout(true);return}
+    if(action==='testNotice'){if(!notices?.test())send('notice','Windows 通知不可用。');return}
+    if(action==='openData'){if(!test)shell.openPath(app.getPath('userData'));return}
+    if(action==='updateLog'){
+      const log=path.join(app.getPath('userData'),'updates.log');
+      if(!test&&fs.existsSync(log))shell.showItemInFolder(log);
+      else send('notice','目前没有更新记录。');
+      return;
+    }
+    if(action==='clearWebCache'){
+      if(!test)remote.clearCache().then(()=>send('notice','网页缓存已清理。'),()=>send('notice','清理失败，请稍后重试。'));
+      return;
+    }
     if(action==='pairDevice'){pairing?.open();return}
     if(action==='appearance'){
       if(['light','dark','system'].includes(value))nativeTheme.themeSource=value;
@@ -366,7 +428,13 @@ app.whenReady().then(async()=>{
         send('network',require('./connection-settings/index.cjs').parseStatus(status,serve));
       });return;
     }
-    if(action==='openLogs'){if(!test)shell.openPath(path.join(__dirname,'../gateway/logs'));return}
+    if(action==='openLogs'){
+      if(!test){
+        const folder=path.join(__dirname,'../gateway/logs');
+        fs.promises.mkdir(folder,{recursive:true}).then(()=>shell.openPath(folder)).then(error=>{if(error)send('notice','无法打开日志目录。')}).catch(()=>send('notice','无法打开日志目录。'));
+      }
+      return;
+    }
     if(action==='copyLocalAddress'){
       try{
         const url=require('./device-sync.cjs').origin(value);
@@ -409,7 +477,7 @@ app.whenReady().then(async()=>{
     if(['accept','reject','rememberTerminal'].includes(action))return decideReview(action,value);
     if(action==='library'||action==='done'){
       if(reviewing)return;
-      libraryOpen=action==='library';chat.setVisible(!libraryOpen);send('library',libraryOpen?(value||'skills'):false);return;
+      libraryOpen=action==='library';chat.setVisible(!libraryOpen);send('library',libraryOpen?(value||'general'):false);return;
     }
     if(worker?.initializing){
       send('notice','项目正在连接，请稍后再修改设置。');projects.sync();return;
@@ -485,6 +553,11 @@ app.whenReady().then(async()=>{
   const issues=installLocal?await projects.installLocal():[];
   await win.loadFile(path.join(__dirname,'panel.html'));
   projects.sync();
+  if(!test&&!checking){
+    layout();
+    const mustShow=process.argv.includes('--configure')||process.argv.includes('--after-update')||!fs.existsSync(path.join(process.env.LOCALAPPDATA,'MuseConnector','token.sha256'));
+    if(mustShow||!hideOnClose('startHidden'))win.show();
+  }
   refreshDevices();devices?.start();
   if(issues.length)send('notice','本地 MCP 未能注册，请检查服务配置或同名冲突：'+issues.join('、'));
   if(!test&&!checking){
@@ -528,9 +601,13 @@ app.whenReady().then(async()=>{
       getView:()=>devices.view(),ready:()=>!!worker?.connected&&!worker.stopping&&!worker.initializing,
       start:()=>{if(!closing&&!worker&&fs.existsSync(pairKey))toggle()},stop:stopWorker,
       occupied:()=>!!(pending||queue.size||active.size||busy||worker?.stopping||worker?.initializing)});
-    if(pairing.needed())pairing.open();
+    if(pairing.needed()){win.show();pairing.open()}
   }
   if(projects.autoConnect()&&(test||fs.existsSync(pairKey)))toggle();
+  if(update){
+    await update('started');
+    setTimeout(()=>{if(!win.isDestroyed()&&projects.general().autoUpdate!==false)void update('auto')},12000).unref();
+  }
   if(test){
     const child=worker;
     child.once('message',async r=>{

@@ -37,7 +37,9 @@ module.exports=async (execute,countSkills)=>{
   console.log('PASS skill switch reflected in live HTTP catalog');
   await ui('library.click()');
   await wait('libraryPage.classList.contains("global")');
-  assert.equal(await ui('document.querySelectorAll("#tabs button:not([hidden])").length'),7);
+  assert.equal(await ui('document.querySelectorAll("#tabs button:not([hidden])").length'),10);
+  assert.equal(await ui('pageTitle.textContent'),'常规');
+  await ui('document.querySelector("#tabs [data-tab=skills]").click()');
   assert.equal(await ui('skills.querySelectorAll("input").length'),0);
   await ui('document.querySelector("#tabs [data-tab=logs]").click()');
   assert.ok(await ui('logList.offsetHeight>0&&logList.children.length>0'));

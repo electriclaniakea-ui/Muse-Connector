@@ -24,6 +24,7 @@ module.exports=async(ui,token,base,root,revoke,prefix)=>{
  assert.ok(await ui('taskBox.hidden&&!document.querySelector("aside #jobs")&&!!document.querySelector("aside #queueBox")'));
  await ui('library.click()');
  for(let i=0;i<100&&await ui('libraryPage.hidden');i++)await new Promise(r=>setTimeout(r,30));
+ await ui('document.querySelector("#tabs [data-tab=skills]").click()');
  assert.ok(await ui('skills.textContent.includes("scripts/outline.py")&&skills.querySelector(".files summary").offsetHeight>0'));
  await ui('skills.querySelector(".files summary").click()');
  assert.ok(await ui('skills.querySelector(".files[open] div").offsetHeight>0'));

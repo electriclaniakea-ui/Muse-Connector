@@ -10,9 +10,11 @@
 
 [Multi-device setup / 多设备同步说明](docs/multi-device.md)
 
-## What changed in 2.2.3
+## What changed in 2.3.0
 
-- Pair a PC in Settings → Connection → Re-pair. The desktop app includes Muse-Connector-Cloud.zip. Send it to Muse and ask it to follow INSTALL.md before pairing.
+- [Release notes](release-win/v2.3.0.md) · General settings, optional system tray, update recovery and background task status.
+
+- Pair a PC in Settings → Connection → Re-pair. The desktop app includes Muse-Connector-Cloud-2.3.0.zip. Send it to Muse and ask it to follow INSTALL.md before pairing.
 - **Use a trusted tailnet.** Connector automatically shares project names, folder paths, side chat titles and identifiers with reachable Connector peers in the same tailnet, including other accounts and tagged devices. Local files and execution permissions stay on each PC.
 - Drag the divider between projects and side chats. Double-click to reset its height.
 
@@ -217,7 +219,9 @@ Muse Connector 为 Muse 提供本地执行环境。你在桌面端选好项目�
 
 [安装 Windows 桌面端](#install) · [让 Muse 引导连接](#handoff) · [了解权限与数据流向](#permissions)
 
-## 2.2.3 新功能
+## 2.3.0 新功能
+
+- [更新说明](release-win/v2.3.0.md) · 常规设置、系统托盘、更新恢复和后台任务状态。
 
 - 设置顺序为项目、设备与同步、连接、Skills、MCP、外观、日志、协作说明。侧栏的项目与旁聊分隔线支持拖动，双击恢复默认高度。
 - [多设备同步](docs/multi-device.md)默认开启。同一 Tailscale 网络内互通的 Connector 会自动共享项目名、目录路径、旁聊标题和标识，包括其他账号和标签设备。请仅在可信网络使用。文件和执行权限保留在本机。
@@ -263,7 +267,7 @@ Muse 可以先查看文件清单，再调用本机 Python 处理表格、生成�
 
 1. 在准备好切换时断开旧版。两版共用 4097 端口，安装版单独保存项目和口令。
 2. 打开 **Muse Connector Release**，登录 Tailscale，配置私网转发，进入主窗口登录 Muse。Python 按需安装。
-3. 将内置的 Muse-Connector-Cloud.zip 发给 Muse，要求按 INSTALL.md 安装或升级。点击「准备配对信息」，核对并发送。在官方保险库填写原始口令，批准地址后等待验证回执。以后在「设置 → 连接 → 重新配对」操作。
+3. 将内置的 Muse-Connector-Cloud-2.3.0.zip 发给 Muse，要求按 INSTALL.md 安装或升级。点击「准备配对信息」，核对并发送。在官方保险库填写原始口令，批准地址后等待验证回执。以后在「设置 → 连接 → 重新配对」操作。
 
 安装版配置位于 `%LOCALAPPDATA%\MuseConnectorRelease` 和 `%APPDATA%\MuseConnectorReleaseDesktop`。卸载会保留这些数据。以下手动命令和口令路径仅适用于源码版。
 
@@ -408,3 +412,5 @@ Muse 询问地址时给它第 4 步的 HTTPS 根地址。审批私网设备加�
 - 更新版本后在仓库根目录重新执行第 2 步的依赖安装。云端协议变更时重新发送新版安装文档，让 Muse 备份后更新原连接器。无需为普通更新轮换口令。
 
 [返回顶部 ↑](#english)
+
+[Runtime 2.3.0 / 运行时说明](docs/runtime-refactor-status.md)

@@ -93,7 +93,7 @@ function fakeNet({body=JSON.stringify(release),redirect=cdn,status=200,error}={}
 }
 async function check(options,current='2.8.0'){
   const states=[]
-  const update=create({getVersion:()=>current},{},(_,s)=>states.push(s),{net:fakeNet(options)})
+  const update=create({getVersion:()=>current,getPath:()=>os.tmpdir()},{},(_,s)=>states.push(s),{net:fakeNet(options)})
   await update('check')
   return states.at(-1)
 }

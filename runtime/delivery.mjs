@@ -29,6 +29,7 @@ export function delivery(root,notify,tree=false,context={}){
     const {signal}=r.controller;
     const queue=r.terminal?.python?pythonQueue:shellQueue;
     r.state='queued';
+    context.recordTask?.(r);
     const live={stdout:'',stderr:''};
     let timer;
     function progress(stream,text){
@@ -45,6 +46,7 @@ export function delivery(root,notify,tree=false,context={}){
       check();
       if(r.authorizedBy&&!covers(r.authorizedBy,r.terminal.scopes))return {state:'cancelled'};
       r.state='running';
+      context.recordTask?.(r);
       if(r.announced)notify(reply(r));
       return r.execute(signal,progress);
     });
@@ -65,6 +67,7 @@ export function delivery(root,notify,tree=false,context={}){
   }
   function finish(r,state){
     clearTimeout(r.timer);r.state=state;delete r.buffer;
+    context.recordTask?.(r);
     if(r.analysis)delete r.analysis.table;
     delete r.workspace;delete r.items;delete r.execute;delete r.file;delete r.code;
     if(closed)return reply(r);
@@ -88,6 +91,7 @@ export function delivery(root,notify,tree=false,context={}){
       records.delete(r.id);
       throw Error('Pending');
     }
+    context.recordTask?.(r);
     if(auto){
       r.automatic=true;
       if(r.kind==='terminal'){
@@ -298,6 +302,7 @@ export function delivery(root,notify,tree=false,context={}){
       if(approve&&r.terminal?.python&&r.terminal.action==='run'&&!r.automatic)
         r.approvalReason=remember==='python'?'已允许本次连接执行 Python。':'仅批准本次 Python 执行。';
       if(approve!==true)return finish(r,'rejected');
+      context.recordTask?.({...r,state:'running'});
       try{
         check();
         if(r.kind==='transfer'||r.kind==='resource'||r.kind==='mcp'||r.kind==='read'||r.kind==='terminal'){

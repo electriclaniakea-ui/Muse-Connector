@@ -20,7 +20,7 @@ function approval(r){
   const header=[preview(r.projectName||'当前项目',16),kind,preview(r.name,32)].filter(Boolean).join(' · ');
   return {buttons,body:[header,typeof scope==='string'?'持续授权：'+scope:'',preview(detail,64)].filter(Boolean).join('\n')};
 }
-module.exports=function notices(Notification,focus,decide,fail){
+module.exports=function notices(Notification,focus,decide,fail,preferences=()=>({})){
   let review,done;
   function close(item){
     if(!item)return;
@@ -51,15 +51,22 @@ module.exports=function notices(Notification,focus,decide,fail){
     if(!decide(item.request,action))focus(true);
   });
   return {
+    test(){return !!show('Muse · 测试通知','Windows 通知已就绪。',[])},
+    reset(){close(review);close(done);review=done=null},
     complete(project,summary){
-      close(done);
+      close(done);done=null;
+      const p=preferences();
+      if(p.notifyDone===false||p.muted)return;
+      if(p.notifyPreview===false){done=show('Muse · 任务已完成','点击打开连接器查看。',[]);return}
       done=show('Muse · 任务已完成',preview(project,20)+' · '+(preview(summary,72)||'点击打开连接器'),[]);
     },
     sync(r){
       if(review&&review.request===r&&!r.running)return;
       close(review);review=null;
       if(!r||r.running||r.state!=='pending')return;
-      const {body,buttons}=approval(r);
+      const p=preferences();
+      if(p.notifyReview===false||p.muted)return;
+      const {body,buttons}=p.notifyPreview===false?{body:'点击打开连接器查看并审批。',buttons:[]}:approval(r);
       review=show('Muse · 等待审批',body,buttons);
       if(review){
         const item=review;

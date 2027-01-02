@@ -13,6 +13,7 @@ Muse-Output/
 !/muse-cloud/src/
 !/muse-cloud/build.py
 !/muse-cloud/test_cloud.py
+!/muse-cloud/test_runtime_cache.py
 /muse-cloud/src/**/devices.json
 /muse-cloud/src/**/thread-routes.json
 muse-connection-test.txt

@@ -9,6 +9,22 @@ class Toast extends EventEmitter{
   show(){}
   close(){}
 }
+let options={notifyPreview:false}
+const privateNotices=notices(Toast,()=>{},()=>{},assert.fail,()=>options)
+privateNotices.sync({state:'pending',kind:'terminal',name:'secretName',body:'private text'})
+assert.doesNotMatch(latest,/secretName|private text|<action /)
+privateNotices.complete('private project','private text')
+assert.doesNotMatch(latest,/private project|private text/)
+options={notifyDone:false,notifyReview:false}
+latest=null
+privateNotices.complete('test','test')
+privateNotices.sync({state:'pending'})
+assert.equal(latest,null)
+options={muted:true}
+privateNotices.complete('test','test')
+assert.equal(latest,null)
+assert(privateNotices.test())
+privateNotices.reset()
 const decisions=[],events=[];
 const ui=notices(Toast,()=>events.push("focus"),(r,a)=>decisions.push([r.id,a]),assert.fail);
 const request={id:1,kind:'read',state:'pending',name:'read_file',body:JSON.stringify({files:['test.txt']})};

@@ -29,12 +29,30 @@ SetCompressor /SOLID zlib
 Var verify
 Var restart
 Var mutex
-!macro CheckDesktop mode
-  IfFileExists "$INSTDIR\bin\resources\app\MCP\${mode}\Muse-${mode}.exe" 0 +5
+Var blocker
+Var managed
+!macro Probe file
+  StrCpy $blocker "$INSTDIR\bin\${file}"
+  IfFileExists "$blocker" 0 +5
   ClearErrors
-  FileOpen $9 "$INSTDIR\bin\resources\app\MCP\${mode}\Muse-${mode}.exe" a
-  IfErrors blocked
+  FileOpen $9 "$blocker" a
+  IfErrors locked
   FileClose $9
+!macroend
+!macro Archive name
+  IfFileExists "$INSTDIR\${name}" 0 +5
+  IfFileExists "$INSTDIR\bin\resources\app\main.cjs" 0 blocked
+  ClearErrors
+  Rename "$INSTDIR\${name}" "$INSTDIR\recovery-$5-${name}"
+  IfErrors blocked
+!macroend
+!macro Failure text
+  StrCmp $restart "yes" 0 +4
+  SetSilent normal
+  MessageBox MB_OK|MB_ICONEXCLAMATION "${text}"
+  Quit
+  MessageBox MB_OK "${text}" /SD IDOK
+  Abort
 !macroend
 Function .onInit
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\MuseConnectorUpdate") p .r2 ?e'
@@ -49,51 +67,51 @@ Function .onInit
   StrCpy $INSTDIR "$EXEDIR\verify-${VERSION}"
   Goto check
 normal:
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Muse Connector Release"
+  ClearErrors
+  ${GetOptions} $0 "/MANAGED" $1
+  IfErrors +2
+  StrCpy $managed "yes"
   ClearErrors
   ${GetOptions} $0 "/RESTART" $1
-  IfErrors manual
+  IfErrors managedCheck
   StrCpy $restart "yes"
   SetSilent silent
+  Goto waitStart
+managedCheck:
+  StrCmp $managed "yes" 0 check
+waitStart:
   StrCpy $4 120
 waitApp:
   Sleep 500
-  ClearErrors
-  FileOpen $9 "$INSTDIR\bin\Muse Connector.exe" a
-  IfErrors locked
-  FileClose $9
-  Goto manual
-locked:
-  IntOp $4 $4 - 1
-  IntCmp $4 0 blocked waitApp waitApp
-manual:
-  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Muse Connector Release"
 check:
-  IfFileExists "$INSTDIR\bin\resources\app\workspace\Muse-Workspace.exe" 0 noWorkspace
-  ClearErrors
-  FileOpen $9 "$INSTDIR\bin\resources\app\workspace\Muse-Workspace.exe" a
-  IfErrors blocked
-  FileClose $9
-noWorkspace:
-  !insertmacro CheckDesktop background
-  !insertmacro CheckDesktop light
-  !insertmacro CheckDesktop rdp
-  IfFileExists "$INSTDIR\previous\*.*" blocked
-  IfFileExists "$INSTDIR\incoming\*.*" blocked
+  !insertmacro Probe "Muse Connector.exe"
+  !insertmacro Probe "resources\app\node.exe"
+  !insertmacro Probe "resources\app\workspace\Muse-Workspace.exe"
+  !insertmacro Probe "resources\app\MCP\background\Muse-background.exe"
+  !insertmacro Probe "resources\app\MCP\light\Muse-light.exe"
+  !insertmacro Probe "resources\app\MCP\rdp\Muse-rdp.exe"
+  StrCpy $blocker ""
 !ifdef PATCH
   IfFileExists "$INSTDIR\bin\resources\app\node.exe" 0 blocked
 !endif
-  IfFileExists "$INSTDIR\bin\*.*" 0 ready
+  IfFileExists "$INSTDIR\bin\*.*" 0 archive
   IfFileExists "$INSTDIR\bin\resources\app\main.cjs" 0 blocked
   IfFileExists "$INSTDIR\Uninstall.exe" 0 blocked
   IfFileExists "$INSTDIR\bin\Muse Connector.exe" 0 blocked
-  ClearErrors
-  FileOpen $9 "$INSTDIR\bin\Muse Connector.exe" a
-  IfErrors blocked
-  FileClose $9
+archive:
+  System::Call 'kernel32::GetTickCount() i .r5'
+  !insertmacro Archive previous
+  !insertmacro Archive incoming
   Goto ready
+locked:
+  StrCmp $restart "yes" +2
+  StrCmp $managed "yes" 0 blocked
+  IntOp $4 $4 - 1
+  IntCmp $4 0 blocked waitApp waitApp
 blocked:
-  MessageBox MB_OK "发行版或工作桌面正在运行、目录未知或安装未完成，请检查安装目录。未覆盖任何文件。" /SD IDOK
-  Abort
+  SetErrorLevel 23
+  !insertmacro Failure "更新未开始。请关闭占用程序或检查安装目录后重试。$\r$\n$blocker"
 ready:
 FunctionEnd
 Section
@@ -110,8 +128,7 @@ Section
  Pop $0
  StrCmp $0 "0" prepared
  SetErrorLevel 42
- MessageBox MB_OK "升级校验未通过，请下载完整安装包。原版本未替换。" /SD IDOK
- Abort
+ !insertmacro Failure "升级校验未通过，请下载完整安装包。原版本未替换。"
 prepared:
 !else
  SetOutPath "$INSTDIR\incoming"
@@ -135,10 +152,10 @@ failed:
  SetErrorLevel 2
  IfFileExists "$INSTDIR\bin\resources\app\main.cjs" 0 +2
  RMDir /r "$INSTDIR\incoming"
- MessageBox MB_OK "安装未完成，请退出发行版后检查安装目录。原版本位于 bin 或 previous。" /SD IDOK
- Abort
+ !insertmacro Failure "安装未完成，请检查安装目录。原版本位于 bin 或 previous。"
 installed:
  SetOverwrite on
+ StrCmp $managed "yes" +3
  IfFileExists "$INSTDIR\previous\resources\app\main.cjs" 0 +2
  RMDir /r "$INSTDIR\previous"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -150,7 +167,11 @@ installed:
  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
  StrCmp $restart "yes" 0 done
- Exec '"$INSTDIR\bin\Muse Connector.exe"'
+ ClearErrors
+ Exec '"$INSTDIR\bin\Muse Connector.exe" --after-update'
+ IfErrors 0 done
+ SetErrorLevel 24
+ !insertmacro Failure "新版已安装，但启动失败。请从开始菜单打开 Muse Connector。"
 done:
 SectionEnd
 Section "Uninstall"
@@ -161,6 +182,7 @@ Section "Uninstall"
  Delete "$DESKTOP\Muse Connector Release.lnk"
  Delete "$SMPROGRAMS\Muse Connector Release.lnk"
  Delete "$SMPROGRAMS\Muse Connector 配置.lnk"
+ DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MuseConnectorReleaseStartup"
  DeleteRegKey HKCU "${KEY}"
  Delete "$INSTDIR\Uninstall.exe"
  RMDir "$INSTDIR"

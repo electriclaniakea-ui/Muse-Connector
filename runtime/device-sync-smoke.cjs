@@ -394,7 +394,13 @@ test('sidebar selects a folderless project, displays its chat and dispatches ope
   assert.equal(get('deviceList').children[1].children[2].textContent,'离线');
   update(null,{kind:'devices',data:{devices:[{id:chat.deviceId,name:'A',online:true}],enabled:true,busy:true,projects:[item]}});
   assert.equal(get('deviceList').children[1].children[2].textContent,'在线');
-  for(const id of ['manualAdd','deviceRun','deviceDisable'])assert.equal(get(id).hidden,true);
+  assert.equal(get('manualAdd').hidden,false);
+  assert.equal(get('deviceDisable').hidden,false);
+  assert.equal(get('deviceRun').hidden,true);
+  update(null,{kind:'devices',data:{devices:[],enabled:false,disabled:true,projects:[]}});
+  assert.equal(get('deviceRun').hidden,false);
+  assert.equal(get('deviceDisable').hidden,true);
+  update(null,{kind:'devices',data:{devices:[{id:chat.deviceId,name:'A',online:true}],enabled:true,projects:[item]}});
   events.length=0;
   const button=get('projects').children[1];
   assert.equal(button.children[1].textContent,'Shared');

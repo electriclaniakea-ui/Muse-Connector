@@ -36,12 +36,14 @@ jobs:
           if ($cfg.version -notmatch '^\d+\.\d+\.\d+$' -or $cfg.previous -notmatch '^\d+\.\d+\.\d+$' -or [version]$cfg.version -le [version]$cfg.previous) { throw 'Invalid version' }
           if (!(Test-Path "release-win/v$($cfg.version).md")) { throw 'Missing release notes' }
           "version=$($cfg.version)" >> $env:GITHUB_OUTPUT
-      - run: node --test release-win/update-test.cjs release-win/theme-test.cjs
+      - run: node --test release-win/update-agent-test.cjs release-win/update-test.cjs release-win/theme-test.cjs
       - run: New-Item -ItemType Directory -Force Muse-Inbox
       - run: node --test runtime/device-sync-smoke.cjs runtime/pairing-test.cjs
+      - run: node runtime/supervisor-test.mjs --pipe
+      - run: python -B muse-cloud/test_runtime_cache.py
       - run: node release-win/build.cjs
-      - run: python -B muse-cloud/test_cloud.py
-      - run: Copy-Item muse-cloud/Muse-Connector-Cloud.zip release-win/Muse-Connector-Cloud.zip
+      - run: python -B muse-cloud/test_cloud.py --release
+      - run: Copy-Item muse-cloud/Muse-Connector-Cloud-${{ steps.version.outputs.version }}.zip release-win/
       - run: ./release-win/tools/nsis/makensis.exe /INPUTCHARSET UTF8 /V2 release-win/installer.nsi
       - shell: pwsh
         run: ./release-win/verify-release.ps1
@@ -53,7 +55,7 @@ jobs:
           if-no-files-found: error
           path: |
             release-win/Muse-Connector-*.exe*
-            release-win/Muse-Connector-Cloud.zip
+            release-win/Muse-Connector-Cloud-${{ steps.version.outputs.version }}.zip
             release-win/latest.json
             release-win/SHA256SUMS
             release-win/v${{ steps.version.outputs.version }}.md
@@ -68,7 +70,7 @@ jobs:
           name: windows
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create "v$VERSION" Muse-Connector-*.exe* Muse-Connector-Cloud.zip latest.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Muse Connector $VERSION" --notes-file "v$VERSION.md" --latest
+          gh release create "v$VERSION" Muse-Connector-*.exe* "Muse-Connector-Cloud-$VERSION.zip" latest.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Muse Connector $VERSION" --notes-file "v$VERSION.md" --latest
         env:
           VERSION: ${{ needs.build.outputs.version }}
           GH_TOKEN: ${{ github.token }}

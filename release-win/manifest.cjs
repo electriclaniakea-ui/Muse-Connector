@@ -23,4 +23,4 @@ if(data.patch&&version==='2.2.1'&&fs.existsSync('patch-2.2.1-from-2.1.0/plan.jso
   data.additional=[{from:info.from,base:info.base,...asset('Muse-Connector-Update-2.1.0-to-2.2.1-x64.exe')}]
 }
 fs.writeFileSync('latest.json',JSON.stringify(data,null,2)+'\n')
-fs.writeFileSync('SHA256SUMS',[full.name,...(data.patch?[data.patch.name]:[]),...(data.additional||[]).map(a=>a.name),'Muse-Connector-Cloud.zip','latest.json'].map(n=>hash(n)+'  '+n+'\n').join(''))
+fs.writeFileSync('SHA256SUMS',[full.name,...(data.patch?[data.patch.name]:[]),...(data.additional||[]).map(a=>a.name),'Muse-Connector-Cloud-'+version+'.zip','latest.json'].map(n=>hash(n)+'  '+n+'\n').join(''))

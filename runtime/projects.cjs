@@ -55,7 +55,7 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
        item.locations.some(l=>l.deviceId===t.deviceId&&l.projectKey===t.projectKey))add(t);
    }
    const connectorRoutes=[...links.values()].filter(t=>!conflicts.has(t.connectorId)).map(({title,connectorId})=>({title,connectorId}));
-   return {key:p.key,name:p.name,connectorRoutes,connectorIds:connectorRoutes.map(t=>t.connectorId),blocked:!!conflicts.size&&!connectorRoutes.length};
+   return {key:p.key,logicalKey:view?.projects?.find(item=>item.locations.some(l=>l.deviceId===view.id&&l.projectKey===p.key))?.key||p.key,name:p.name,connectorRoutes,connectorIds:connectorRoutes.map(t=>t.connectorId),blocked:!!conflicts.size&&!connectorRoutes.length};
  }
  // Persist the last explicitly connected project, not a settings page visit.
  let startup=current()?.key;
@@ -117,7 +117,11 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
    if(selected<0||!list[selected].folderless)browsing=null;
    return {projects:list,active:browsing?selected:model.active};
  }
- function present(){send('model',{...model,...options,...workspace()})}
+ const canLoginStart=!test&&app.isPackaged&&process.platform==='win32';
+ const loginName='MuseConnectorReleaseStartup';
+ const loginEnabled=()=>canLoginStart&&app.getLoginItemSettings().launchItems.some(item=>item.scope==='user'&&item.name===loginName&&item.enabled);
+ let loginStart=loginEnabled();
+ function present(){send('model',{...model,...options,...workspace(),canLoginStart,loginStart})}
  function selectedProject(){
    const view=workspace();
    return view.projects[view.active];
@@ -366,7 +370,7 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
          if(!old)throw Error('原关联已变化，请重新选择。');
          if(!registry.links(p).some(t=>t.id===old.id))p.threadLinks=[...registry.links(p),{id:old.id,title:old.title,connectorId:old.connectorId}];
        }else registry.register(model.projects,p,item.title,item.id);
-       
+
      }
      catch(e){return send('threadNotice',e.message)}
      const link=registry.links(p).find(t=>t.id===item.id);
@@ -424,7 +428,7 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
        return send('threadError','列表已变化，请刷新后重选。');
      const link=registry.addChoice(model.projects,p,item.title,item.reuse);
      selection=null;
-     
+
      sync();
      send('threadAdded',{key:p.key,title:item.title});
      return {key:p.key,link};
@@ -479,8 +483,6 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
    }
    if(action==='saveConnection'){
      model.endpoint=normalizeUrl(value.endpoint);
-     model.autoConnect=!!value.autoConnect;
-     if(model.autoConnect&&p)startup=p.key;
      sync();send('notice','连接偏好已保存。');return;
    }
    if(['mcpSave','mcpDelete','mcpTool','mcpEnable','mcpDisable'].includes(action)){
@@ -566,5 +568,20 @@ module.exports=function setup({test,send,win,web,stop,onSkillChange,devices}){
    }
    if(changed)sync();
  }
- return {refreshLinks:()=>{devices?.publish(model.projects);present()},workspace,present,selectedProject,applyNames,resolveTitle,routes,bindings,remember,find,config,installLocal,updateSources,customSkills:sources.approved,dispose:()=>{unwatch();sources.close()},change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
+ function setGeneral({key,enabled}){
+   if(typeof enabled!=='boolean')throw Error('Invalid setting');
+   if(key==='loginStart'&&canLoginStart){
+     app.setLoginItemSettings({name:loginName,openAtLogin:enabled,enabled});
+     loginStart=loginEnabled();
+     if(loginStart!==enabled)throw Error('Login change failed');
+     return present();
+   }
+   if(!['autoConnect','closeToTray','minimizeToTray','startHidden','rememberWindow','rememberRail','notifyDone','notifyReview','notifyPreview','quietFocus','autoUpdate'].includes(key))throw Error('Invalid setting');
+   const before=model[key],previous=startup;
+   model[key]=enabled;
+   if(key==='autoConnect'&&enabled&&current())startup=current().key;
+   try{persist()}catch(error){model[key]=before;startup=previous;throw error}
+   present();
+ }
+ return {setGeneral,general:()=>({...model}),saveLayout:layout=>{model.layout=layout;persist()},refreshLinks:()=>{devices?.publish(model.projects);present()},workspace,present,selectedProject,applyNames,resolveTitle,routes,bindings,remember,find,config,installLocal,updateSources,customSkills:sources.approved,dispose:()=>{unwatch();sources.close()},change,current,servers:()=>servers(current()),sync,record,persist,endpoint:()=>model.endpoint,autoConnect:()=>model.autoConnect!==false};
 };

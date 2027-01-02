@@ -18,6 +18,9 @@ const crypto = require('node:crypto');
 
 const ROOT = __dirname;
 const customSkills={items:[]};
+let uiAttached=true;
+let bindingsSignature='';
+let catalogRevision=crypto.randomUUID();
 let threadProbeUntil=0,deviceState=null;
 const exchanges=new Map();
 let peerWindow=0,peerCount=0;
@@ -61,7 +64,7 @@ function exchange(req,res){
   });
 }
 const mcpConfig=process.send&&process.argv.includes('--desktop-mcp')
-  ?new Promise(resolve=>process.once('message',m=>{deviceState=m?.deviceState||null;customSkills.items=m?.customSkills||[];resolve(m)})):Promise.resolve({});
+  ?new Promise(resolve=>process.once('message',m=>{uiAttached=m?.uiAttached!==false;deviceState=m?.deviceState||null;customSkills.items=m?.customSkills||[];resolve(m)})):Promise.resolve({});
 let skills = process.argv.includes('--skills') ? import('../runtime/bridge.mjs').then(async m=>{
   const config=await mcpConfig;
   const notify=process.send?delivery=>process.connected&&process.send({delivery}):null;
@@ -189,6 +192,8 @@ const server = http.createServer((req, res) => {
     });
   };
 
+  // Keep accepted jobs running across UI restarts, but do not accept new work unattended.
+  if(!uiAttached&&method==='POST')return sendJson(res,503,{error:'desktop_reconnecting'});
   // 1) 探活：不需要口令，返回信息尽量少
   if (method === 'GET' && pathname === '/gw/ping') {
     sendJson(res, 200, { ok: true, gateway: 'up', tokenRequired: true, upstream: `${UPSTREAM.host}:${UPSTREAM.port}` });
@@ -214,6 +219,9 @@ const server = http.createServer((req, res) => {
     if((target&&target!==deviceState?.id)||(deviceState?.workspace&&method==='POST'&&target!==deviceState.id)){
       return sendJson(res,409,{error:'device_mismatch'});
     }
+    if(method==='GET'&&req.url==='/v1/catalog/revision')
+      return sendJson(res,200,{id:deviceState?.id,revision:catalogRevision});
+    const readRevision=catalogRevision;
     // Observe field categories only. Never infer identity from a caller-supplied header.
     if(process.connected&&Date.now()<threadProbeUntil&&
        ((method==='GET'&&req.url==='/v1/catalog')||(method==='POST'&&req.url==='/v1/call'))){
@@ -244,6 +252,7 @@ const server = http.createServer((req, res) => {
       .then(([code,data])=>{
         let {audit,...response}=data;
         if(deviceState&&req.url==='/v1/catalog'&&code===200){
+          response.revision=readRevision;
           response.device={id:deviceState.id,name:deviceState.name,requireTarget:!!deviceState.workspace};
           if(deviceState.workspace)response.instructions=(response.instructions||'')+
             ' 按当前旁聊单独选择执行设备，跨设备操作先核对目标 catalog 和项目授权。切换仅影响新请求；查询、取消、取回旧结果须使用提交时的设备、项目、connector_id 和任务 ID。';
@@ -358,6 +367,12 @@ server.listen(LISTEN.port, LISTEN.host, () => {
 });
 let resumeBridge;
 if(process.send&&skills)process.on('message',async msg=>{
+  if(typeof msg?.uiAttached==='boolean')uiAttached=msg.uiAttached;
+  if(msg?.update)catalogRevision=crypto.randomUUID();
+  if(msg&&Object.hasOwn(msg,'deviceState')){
+    const sig=JSON.stringify([msg.deviceState?.id,msg.deviceState?.name,!!msg.deviceState?.workspace,msg.workspaceBindings]);
+    if(sig!==bindingsSignature){bindingsSignature=sig;catalogRevision=crypto.randomUUID()}
+  }
   if(msg?.peerResponse){exchanges.get(msg.peerResponse)?.(msg.packet);return}
   if(msg&&Object.hasOwn(msg,'deviceState')&&!msg.project){deviceState=msg.deviceState;
     if(msg.workspaceBindings)(await skills)?.bindings?.(msg.workspaceBindings);
@@ -367,7 +382,7 @@ if(process.send&&skills)process.on('message',async msg=>{
     try{
       const group=await skills;
       await group[msg.update](msg.project??msg.key);
-      process.send({updated:msg.update,seq:msg.seq});
+      catalogRevision=crypto.randomUUID();process.send({updated:msg.update,seq:msg.seq});
     }catch{process.send({updated:msg.update,seq:msg.seq,failed:true})}
     return;
   }

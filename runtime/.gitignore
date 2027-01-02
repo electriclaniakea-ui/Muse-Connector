@@ -7,3 +7,5 @@ test.mjs
 *-test.cjs
 *-test.mjs
 !desktop-mcp-test.mjs
+!supervisor-test.mjs
+!runtime-policy-test.mjs

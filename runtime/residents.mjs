@@ -3,6 +3,7 @@ import {lstatSync} from 'node:fs';
 import guide from './guide.cjs';
 
 export async function residents(initial,notify,backup){
+  const journal=process.env.MUSE_JOURNAL?(await import('./task-journal.mjs')).openJournal(process.env.MUSE_JOURNAL):null;
   const start=Array.isArray(initial)?initial:[initial];
   const entries=new Map();
   let closed=false;
@@ -18,7 +19,7 @@ export async function residents(initial,notify,backup){
         if(entry.tasks.size>4096)entry.tasks.delete(entry.tasks.values().next().value);
       }
       notify({...event,projectKey:p.key,projectName:entry.name});
-    },p.servers,{folders:p.folders,enabled:p.enabled,mode:p.mode,backup},entry.custom);
+    },p.servers,{recordTask:r=>journal?.record(p.key,r),folders:p.folders,enabled:p.enabled,mode:p.mode,backup},entry.custom);
     if(closed){await entry.service.close();throw Error('Disconnected')}
     entries.set(p.key,entry);
 
@@ -27,6 +28,7 @@ export async function residents(initial,notify,backup){
     const entry=entries.get(key);
     entries.delete(key);
     await entry?.service.close();
+    journal?.interrupt(key);
   }
   async function catalog(){
     const projects=[],tools=[],skills=[],followUp={};
@@ -35,7 +37,7 @@ export async function residents(initial,notify,backup){
       const [,data]=await p.service.route('GET','/v1/catalog');
 
       const prefix=key+'__';
-      projects.push({name:p.name,prefix,mode:p.mode,folders:data.folders,key,connectorIds:p.connectorIds,connectorRoutes:p.connectorRoutes||[],blocked:!!p.blocked});
+      projects.push({logicalKey:p.logicalKey,name:p.name,prefix,mode:p.mode,folders:data.folders,key,connectorIds:p.connectorIds,connectorRoutes:p.connectorRoutes||[],blocked:!!p.blocked});
       for(const t of data.tools){
         const schema=structuredClone(t.inputSchema);
         if(p.connectorIds.length){
@@ -73,6 +75,7 @@ export async function residents(initial,notify,backup){
       for(const [key,entry] of entries){
         const row=routes.get(key);
         if(row?.name)entry.name=row.name;
+        entry.logicalKey=row?.logicalKey;
         entry.blocked=!row||!!row.blocked;
         entry.connectorIds=routes.get(key)?.connectorIds||[];
         entry.connectorRoutes=routes.get(key)?.connectorRoutes||[];
@@ -85,7 +88,7 @@ export async function residents(initial,notify,backup){
       entry.custom.items=p.customSkills;
       await entry.service.refreshSkills(p.enabled);
     },
-    async close(){closed=true;await Promise.allSettled([...entries.keys()].map(remove))},
+    async close(){if(closed)return;closed=true;await Promise.allSettled([...entries.keys()].map(remove));journal?.close()},
     decide(d){return entries.get(d.projectKey)?.service.decide(d)},
     async transfer(req,res){
       for(const p of entries.values())if(await p.service.transfer(req,res))return true;
@@ -122,6 +125,11 @@ export async function residents(initial,notify,backup){
       if(args&&typeof args==='object')delete args.connector_id;
       req.projectKey=p.key;
       const [code,data]=await p.service.route(method,url,[JSON.stringify({...input,name})]);
+      if(journal&&code===200&&name==='task_status'&&typeof args?.id==='string'&&
+         data.content?.[0]?.text&&JSON.parse(data.content[0].text)?.state==='unknown'){
+        const saved=journal.read(p.key,args.id);
+        if(saved)data.content[0].text=JSON.stringify({...saved,recovered:true,outputAvailable:false});
+      }
       return [code,data.tool?{...data,tool:input.name}:data];
     }
   };

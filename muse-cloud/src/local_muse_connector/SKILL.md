@@ -149,3 +149,16 @@ JSON 工具仍是指令通道（单请求约 100 KB、输出与单文件读取 6
 - 401 时先检查现有绑定，确认携带凭据仍被拒绝后才重新连接。403 时检查项目和授权范围。不要因为一次失败就新建连接器或换路线。
 
 所有设备统一使用 workspace-v2。即使只有一个项目也使用该设备实时目录的 prefix。connectorIds 为空时不得猜测编号。自动登记使用消息携带的 --device，已有相同路由保留原设备，明确切换用 switch-thread。
+
+## 性能缓存（2027-01-01）
+
+- `/v1/workspace` 的设备目录继续使用 60 秒 TTL；首次同步、过期或显式刷新才重新拉取。
+- `/v1/catalog` 的工具与项目元数据使用跨调用持久缓存，默认 45 秒，按完整 device id + MagicDNS host 隔离，存放在私有目录 `catalog-cache.json`，原子写入并加文件锁。缓存只用于减少重复目录读取，不授予执行权限。
+- 新登记、切换设备或项目时强制读取目标设备的实时 catalog。普通 `thread-call` 可复用短期 catalog 快照；真正的 `/v1/call` 仍由目标设备网关实时核验 device、project、connector_id、工具和本机审批。网关拒绝时不得换设备重试。
+- 缓存损坏、过期、不可写或网络读取失败时 fail closed；不得用过期缓存绕过实时工具权限。执行请求失败不得盲目重发。
+
+### 2.3.0 候选版的任务与缓存规则
+
+仅当已安装的 multi_device.py thread-call --help 支持 --request-id 时使用新参数。旁聊的项目操作统一走 thread-call；每个独立操作生成一个唯一 UUID 作为 --request-id，同一请求重试沿用原值。重复请求只返回旧回执，按原设备和回执查状态，禁止自动换设备重发。注册或切换目标强制实时检查，日常调用复用 45 秒工具目录，过期先检查 /v1/catalog/revision，旧网关回退到全量目录。目录缓存不授予权限。
+
+同一私有路由状态文件中的不同设备按 logicalKey 协调写入。旧目录缺少该字段时只能按 connector_id 协调。出现 project busy 时等待原任务结束，禁止改用 call-tool 或直接网关绕过。重启后 recovered=true 只说明查回状态，outputAvailable=false 表示没有保存输出。uncertain、unknown 或长时间 submitting 均不得盲目重放。请用户核对原设备进程和实际文件；只有用户确认任务已停止且已核对副作用，才可执行 thread-reconcile --thread-id <UUID> --receipt-id <id> --confirmed-stopped，解除该项占用。该命令不取消程序、不撤销修改、不重发任务。

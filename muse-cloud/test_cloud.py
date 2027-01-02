@@ -3,11 +3,14 @@ import json, tempfile, sys, subprocess, zipfile, os, hashlib
 from pathlib import Path
 from unittest.mock import patch
 base=Path(__file__).resolve().parent
+config='release.json' if '--release' in sys.argv else 'candidate.json'
+version=json.loads((base.parent/'release-win'/config).read_text())['version']
 with tempfile.TemporaryDirectory() as tmp:
     home=Path(tmp)
     bundle=home/'unpacked'
-    with zipfile.ZipFile(base/'Muse-Connector-Cloud.zip') as z:
+    with zipfile.ZipFile(base/f'Muse-Connector-Cloud-{version}.zip') as z:
         assert not any(Path(x).name in ('devices.json','thread-routes.json','token.sha256') for x in z.namelist())
+        assert json.loads(z.read('manifest.json'))['version']==version
         z.extractall(bundle)
     env=dict(os.environ,HOME=tmp,USERPROFILE=tmp)
     def install(ok=True):

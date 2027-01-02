@@ -40,6 +40,11 @@ TAILSCALE_BIN = "/opt/hatch/bin/tailscale"
 # /v1/workspace on every routing call; enrolment still happens automatically
 # on the first call and whenever the registry goes stale.
 DIRECTORY_TTL_SECS = 60
+# Tool schemas and workspace routing metadata change far less often than tasks.
+# Cache only the public catalog snapshot; every actual tool call is still
+# authorised by the target device gateway.
+CATALOG_TTL_SECS = 45
+DEFAULT_CATALOG_CACHE = Path.home() / "workspace" / "private" / "muse-connector" / "catalog-cache.json"
 # An online=true flag whose last-seen timestamp is older than this is stale
 # and must not be treated as online.
 ONLINE_STALE_SECS = 600
@@ -57,7 +62,7 @@ INBOX_LOGICAL_KEY = "p000000000000"
 HOST_RE = re.compile(r"^[a-z0-9-]+\.[0-9a-z-]+\.ts\.net$")
 PROVIDER_RE = re.compile(r"^custom\.[a-z0-9][a-z0-9-]*$")
 DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$")
-ALLOWED_PATH_RE = re.compile(r"^/v1/(catalog|guide|workspace|call|skills/[A-Za-z0-9_-]+)$")
+ALLOWED_PATH_RE = re.compile(r"^/v1/(catalog|catalog/revision|guide|workspace|call|skills/[A-Za-z0-9_-]+)$")
 ABS_PATH_RE = re.compile(r"^([A-Za-z]:[\\/]|\\\\|/)")
 FORBIDDEN_KEYS = {"token", "secret", "password", "credential", "credentials", "api_key", "apikey", "authorization"}
 
@@ -766,10 +771,60 @@ def get_thread_route(thread_id, path=DEFAULT_STATE):
         raise MultiDeviceError("thread has no registered device route; register it explicitly first")
     return route
 
-def fetch_catalog(device, transport=real_transport):
-    status, catalog = transport(device, "GET", "/v1/catalog")
+def _catalog_cache_key(device):
+    return str(device["device_id"]) + "|" + str(device["host"]).lower()
+
+def fetch_catalog(device, transport=real_transport, force=False,
+                  ttl=CATALOG_TTL_SECS, cache_path=None):
+    """Read a short-lived, private catalog snapshot across CLI invocations.
+
+    Registration/switching forces a live read. Normal task routing reuses the
+    snapshot for a short window. This is a performance cache, never an
+    execution grant: /v1/call still reaches the target gateway, which checks
+    the live device, project, connector and tool permissions.
+    """
+    cache_path = Path(cache_path) if cache_path else DEFAULT_CATALOG_CACHE
+    key = _catalog_cache_key(device)
+    stale = None
+    if transport is real_transport and not force:
+        try:
+            with _state_lock(cache_path):
+                cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {"version": 1, "entries": {}}
+                row = cache.get("entries", {}).get(key)
+                if (cache.get("version") == 1 and isinstance(row, dict)
+                        and isinstance(row.get("catalog"), dict)
+                        and isinstance(row.get("saved_at"), (int, float))
+                        and time.time() >= row["saved_at"]):
+                    if time.time() - row["saved_at"] <= ttl:
+                        return copy.deepcopy(row["catalog"])
+                    stale = row["catalog"]
+        except Exception:
+            # A corrupt or unavailable cache is a miss; never trust it.
+            pass
+    catalog = None
+    if stale and stale.get("revision"):
+        status, info = transport(device, "GET", "/v1/catalog/revision")
+        if (status == 200 and isinstance(info, dict) and info.get("id") == device["device_id"]
+                and info.get("revision") == stale["revision"]):
+            catalog = stale
+    if catalog is None:
+        status, catalog = transport(device, "GET", "/v1/catalog")
     if status != 200 or not isinstance(catalog, dict):
         raise MultiDeviceError(f"catalog failed with HTTP {status}; keeping the previous target")
+    if transport is real_transport and isinstance(catalog.get("device"), dict) and catalog["device"].get("id") == device["device_id"]:
+        try:
+            with _state_lock(cache_path):
+                cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {"version": 1, "entries": {}}
+                if not isinstance(cache, dict) or cache.get("version") != 1 or not isinstance(cache.get("entries"), dict):
+                    cache = {"version": 1, "entries": {}}
+                cache["entries"][key] = {"saved_at": time.time(), "catalog": catalog}
+                # Bound growth when devices are removed/repaired.
+                if len(cache["entries"]) > 64:
+                    cache["entries"] = dict(list(cache["entries"].items())[-64:])
+                _save_state_unlocked(cache_path, cache)
+        except Exception:
+            # Cache persistence must never block a live, successful request.
+            pass
     return catalog
 
 def verify_thread_target(device, catalog, connector_id, prefix):
@@ -815,7 +870,7 @@ def set_thread_target(thread_id, device, connector_id, prefix,
     refresh_directory_best_effort(devices or [device], transport=transport)
     before = read_state(path)["threads"].get(thread_id)
     expected = before.get("revision", 0) if before else 0
-    project = verify_thread_target(device, fetch_catalog(device, transport),
+    project = verify_thread_target(device, fetch_catalog(device, transport, force=True),
                                    connector_id, prefix)
     def apply(state):
         current = state["threads"].get(thread_id)
@@ -840,7 +895,7 @@ def register_thread(thread_id, connector_id, prefix, devices, device_selector=No
     previous = read_state(path)["threads"].get(thread_id)
     if previous and previous["connector_id"] == connector_id and previous["prefix"] == prefix:
         current = _device_by_id(devices, previous["device_id"])
-        verify_thread_target(current, fetch_catalog(current, transport), connector_id, prefix)
+        verify_thread_target(current, fetch_catalog(current, transport, force=True), connector_id, prefix)
         return previous
     if device_selector:
         return set_thread_target(thread_id, select_device(devices, device_selector),
@@ -848,7 +903,7 @@ def register_thread(thread_id, connector_id, prefix, devices, device_selector=No
     matches, errors = [], []
     for device in devices:
         try:
-            verify_thread_target(device, fetch_catalog(device, transport),
+            verify_thread_target(device, fetch_catalog(device, transport, force=True),
                                  connector_id, prefix)
             matches.append(device)
         except Exception as e:  # per-device probe; ambiguity handled below
@@ -866,7 +921,7 @@ def _catalog_prefix_for(device, connector_id, name, folders, transport):
     merged Muse-Inbox logical key. Exactly one catalog project must carry
     this connector and match the name or a folder; otherwise ask.
     """
-    catalog = fetch_catalog(device, transport)
+    catalog = fetch_catalog(device, transport, force=True)
     if verify_catalog(device, catalog) is None:
         raise MultiDeviceError("catalog has no device identity; keeping the previous target")
     hits = []
@@ -943,7 +998,7 @@ def _extract_task(body):
     return None, None
 
 def thread_call(thread_id, name, arguments, devices, path=DEFAULT_STATE,
-                transport=real_transport):
+                transport=real_transport, request_id=None):
     """Submit a tool call on the thread's current target, with a receipt.
 
     Device/project/connector are snapshotted and persisted (state
@@ -955,7 +1010,8 @@ def thread_call(thread_id, name, arguments, devices, path=DEFAULT_STATE,
         raise MultiDeviceError("arguments must be a JSON object")
     route = get_thread_route(thread_id, path)
     device = _device_by_id(devices, route["device_id"])
-    verify_thread_target(device, fetch_catalog(device, transport),
+    catalog = fetch_catalog(device, transport)
+    verify_thread_target(device, catalog,
                          route["connector_id"], route["prefix"])
     if "connector_id" in arguments and arguments["connector_id"] != route["connector_id"]:
         raise MultiDeviceError("arguments connector_id conflicts with the thread snapshot; refusing")
@@ -967,7 +1023,49 @@ def thread_call(thread_id, name, arguments, devices, path=DEFAULT_STATE,
                "project": copy.deepcopy(route["project"]), "tool": tool,
                "remote_task_id": None, "state": "submitting",
                "submitted_at": _now(), "updated_at": _now()}
-    _update_state(path, lambda s: s["tasks"].__setitem__(receipt["receipt_id"], receipt) or receipt)
+    import hashlib
+    if request_id is not None and not re.fullmatch(r"[a-zA-Z0-9_-]{8,96}", request_id):
+        raise MultiDeviceError("invalid request id")
+    project = next(p for p in catalog["projects"] if isinstance(p, dict) and p.get("prefix") == route["prefix"])
+    scope = project.get("logicalKey") or route["connector_id"]
+    write = tool[len(route["prefix"]):] not in {
+        "task_status", "project_find", "inbox_list", "inbox_read", "list_files",
+        "read_file", "read_many", "search_files", "transfer_list", "notify_complete"
+    }
+    fingerprint = hashlib.sha256(json.dumps([tool, args, route["device_id"]], sort_keys=True).encode()).hexdigest()
+    receipt.update(write_scope=scope if write else None, request_id=request_id, fingerprint=fingerprint)
+    class Busy(Exception):
+        pass
+
+    def reserve(s):
+        if s["threads"].get(route["thread_id"]) != route:
+            raise MultiDeviceError("route changed before submission; check target again")
+        for old in s["tasks"].values():
+            if request_id and old.get("request_id") == request_id and old["thread_id"] == route["thread_id"]:
+                if old.get("fingerprint") != fingerprint:
+                    raise MultiDeviceError("request id already used with different arguments or target")
+                return old
+            if (write and old.get("write_scope") == scope and old["device_id"] != route["device_id"]
+                    and old["state"] in {"submitting", "uncertain", "pending", "queued", "running", "preparing", "unknown"}):
+                raise Busy(old)
+        s["tasks"][receipt["receipt_id"]] = receipt
+        return receipt
+    # Do not perform network I/O under the state lock. Re-enter the same atomic
+    # reservation after polling each conflicting writer at most once.
+    checked = set()
+    while True:
+        try:
+            saved = _update_state(path, reserve)
+            break
+        except Busy as conflict:
+            old = conflict.args[0]
+            rid = old["receipt_id"]
+            if rid in checked or not old.get("remote_task_id") or old["state"] in {"uncertain", "unknown"}:
+                raise MultiDeviceError("project busy on another device; check original receipt " + rid) from None
+            checked.add(rid)
+            thread_task(old["thread_id"], rid, devices, path=path, transport=transport)
+    if saved["receipt_id"] != receipt["receipt_id"]:
+        return {"receipt": saved, "status": saved.get("http_status", 202), "body": {"duplicate": True}}
     try:
         status, body = transport(device, "POST", "/v1/call",
                                  {"name": tool, "arguments": args})
@@ -977,16 +1075,30 @@ def thread_call(thread_id, name, arguments, devices, path=DEFAULT_STATE,
             r["state"] = "uncertain"; r["error"] = type(e).__name__; r["updated_at"] = _now()
             return r
         _update_state(path, mark)
-        raise MultiDeviceError("submission outcome uncertain; receipt kept on the original device, do not resend blindly")
+        raise MultiDeviceError("submission outcome uncertain; do not resend; original receipt " + receipt["receipt_id"])
     remote_id, remote_state = _extract_task(body)
     def finish(s):
         r = s["tasks"][receipt["receipt_id"]]
         r["remote_task_id"] = remote_id
-        r["state"] = remote_state or ("submitted" if 200 <= status < 300 else "failed")
+        r["state"] = remote_state or ("submitted" if 200 <= status < 300 else
+                                       "uncertain" if status >= 500 and status != 503 else "failed")
         r["http_status"] = status; r["updated_at"] = _now()
         return r
     receipt = _update_state(path, finish)
     return {"receipt": receipt, "status": status, "body": body}
+
+def reconcile_receipt(thread_id, receipt_id, path=DEFAULT_STATE):
+    """Explicit operator acknowledgement after checking the original device."""
+    thread_id = _validate_thread_id(thread_id)
+    def reconcile(s):
+        r = s["tasks"].get(receipt_id)
+        if not r or r["thread_id"] != thread_id or r["state"] not in {"uncertain", "unknown", "submitting"}:
+            raise MultiDeviceError("receipt missing, wrong thread or not an uncertain submission")
+        r["previous_state"] = r["state"]
+        r["state"] = "reconciled"
+        r["updated_at"] = _now()
+        return r
+    return _update_state(path, reconcile)
 
 def thread_task(thread_id, receipt_id, devices, action="status",
                 path=DEFAULT_STATE, transport=real_transport):
@@ -1010,10 +1122,19 @@ def thread_task(thread_id, receipt_id, devices, action="status",
     if action == "cancel": args["cancel"] = True
     status, body = transport(device, "POST", "/v1/call",
                              {"name": receipt["prefix"] + "task_status", "arguments": args})
-    _, remote_state = _extract_task(body)
+    returned_id, remote_state = _extract_task(body)
+    if not 200 <= status < 300 or returned_id != receipt["remote_task_id"]:
+        remote_state = None
+        if status == 200 and isinstance(body, dict) and body.get("content"):
+            try:
+                if json.loads(body["content"][0]["text"]).get("state") == "unknown":
+                    remote_state = "unknown"
+            except (KeyError, IndexError, AttributeError, TypeError, ValueError):
+                pass
     def finish(s):
         r = s["tasks"][receipt_id]
-        if remote_state: r["state"] = remote_state
+        if remote_state and r["state"] in {"unknown", "uncertain", "pending", "running", "queued", "preparing", "submitted"}:
+            r["state"] = remote_state
         r["updated_at"] = _now()
         return r
     receipt = _update_state(path, finish)
@@ -1444,8 +1565,13 @@ def main(argv=None):
     s = sub.add_parser("thread-target"); s.add_argument("--thread-id", required=True)
     sub.add_parser("thread-list")
     s = sub.add_parser("thread-call")
+    s.add_argument("--request-id")
     s.add_argument("--thread-id", required=True)
     s.add_argument("--name", required=True); s.add_argument("--args", default="{}")
+    s = sub.add_parser("thread-reconcile")
+    s.add_argument("--thread-id", required=True)
+    s.add_argument("--receipt-id", required=True)
+    s.add_argument("--confirmed-stopped", action="store_true", required=True)
     for cmd in ("thread-task-status", "thread-task-result", "thread-task-cancel"):
         s = sub.add_parser(cmd)
         s.add_argument("--thread-id", required=True)
@@ -1493,8 +1619,11 @@ def main(argv=None):
                                        a.connector_id, a.prefix, path=a.state,
                                        devices=devices)
         print(json.dumps(record, ensure_ascii=False)); return 0
+    if a.cmd == "thread-reconcile":
+        print(json.dumps(reconcile_receipt(a.thread_id, a.receipt_id, a.state), ensure_ascii=False))
+        return 0
     if a.cmd == "thread-call":
-        out = thread_call(a.thread_id, a.name, json.loads(a.args), devices, path=a.state)
+        out = thread_call(a.thread_id, a.name, json.loads(a.args), devices, path=a.state, request_id=a.request_id)
         print(json.dumps(out, ensure_ascii=False))
         return 0 if 200 <= out["status"] < 300 else 1
     if a.cmd in ("workspace-resolve", "switch-thread-workspace"):

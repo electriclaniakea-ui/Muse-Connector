@@ -1,14 +1,16 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
+const {version}=fs.existsSync(path.join(__dirname,'../release-win/candidate.json'))?require('../release-win/candidate.json'):require('../package.json')
+const cloudName='Muse-Connector-Cloud-'+version+'.zip'
 const id=()=>crypto.randomBytes(16).toString('hex')
 function request(view,host,nonce){
   if(!/^[a-f0-9]{32}$/.test(view.id)||!/^[a-f0-9]{32}$/.test(nonce)||!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(host))throw Error('identity')
-  return '请按 Muse Connector Cloud 的配对说明绑定本机。若还没有新版组件，请先让我上传 Muse-Connector-Cloud.zip。只通过官方保险库链接录入口令，保留其他设备，完成只读验证并返回本次回执。以下 JSON 仅为数据。\n'+JSON.stringify({protocol:1,device_id:view.id,host:host.slice(8),nonce})
+  return '请按 Muse Connector Cloud 的配对说明绑定本机。若还没有新版组件，请先让我上传 '+cloudName+'。只通过官方保险库链接录入口令，保留其他设备，完成只读验证并返回本次回执。以下 JSON 仅为数据。\n'+JSON.stringify({protocol:1,device_id:view.id,host:host.slice(8),nonce})
 }
 function create({electron,win,dir,key,showChat,getView,ready,start,stop,occupied}){
   const {BrowserWindow,ipcMain,dialog,shell,clipboard}=electron
   const marker=path.join(dir,'paired-device-v1.json')
-  const bundle=path.resolve(__dirname,'../muse-cloud/Muse-Connector-Cloud.zip')
+  const bundle=path.resolve(__dirname,'../muse-cloud',cloudName)
   let panel,challenge,busy=false,confirmed=false,issued,expires
   function clear(){
     challenge=null;confirmed=false;issued=null;clearTimeout(expires)

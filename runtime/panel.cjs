@@ -288,8 +288,8 @@ window.addEventListener('DOMContentLoaded',()=>{
     $('deviceRun').disabled=!!device.busy;
     $('deviceRun').textContent='恢复自动同步';
     $('deviceRun').hidden=!device.disabled;
-    $('deviceDisable').hidden=true;
-    $('manualAdd').hidden=true;
+    $('deviceDisable').hidden=!!device.disabled||!device.enabled;
+    $('manualAdd').hidden=!!device.disabled||device.legacy===true;
   }
   function locations(item,host,others){
     for(const l of item.locations){
@@ -350,22 +350,21 @@ window.addEventListener('DOMContentLoaded',()=>{
     renderAccess();
     for(const el of document.querySelectorAll('[data-page]'))el.hidden=el.dataset.page!==id;
     for(const el of document.querySelectorAll('[data-tab]'))el.classList.toggle('chosen',el.dataset.tab===id);
-    $('pageTitle').textContent=create?'新建项目':({project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明',appearance:'外观',devices:'设备与同步',about:'关于'})[id];
+    $('pageTitle').textContent=create?'新建项目':({general:'常规',project:'项目详情',skills:'Skills',mcp:'MCP 服务',logs:'日志',network:'连接设置',guide:'协作说明',appearance:'外观',devices:'设备与同步',about:'关于'})[id];
     $('libMessage').textContent='';
     $('settingsContent').scrollTop=0;
     if(create){$('saveProject').textContent='创建项目';$('projectName').focus()}
     if(globalSettings&&id==='project')$('pageTitle').textContent='项目管理';
-    if(id==='about')action('release','show');
+    if(id==='general'||id==='about')action('release','show');
     if(id==='devices'){action('networkStatus');deviceForm();drawShared();if(!device)$('deviceMessage').textContent='设备配置不可用，请检查本机数据目录。'}
     if(id==='network'){
       $('endpoint').value=model.endpoint||'';
-      $('autoConnect').checked=model.autoConnect!==false;
       $('netStatus').textContent='检测中…';action('networkStatus');
     }
   }
   for(const el of document.querySelectorAll('[data-tab]'))el.onclick=()=>tab(el.dataset.tab);
   $('newGlobal').onclick=$('add').onclick=()=>action('library','new');
-  $('library').onclick=()=>action('library','skills');
+  $('library').onclick=()=>action('library','general');
   let savingKey='';
   function autoSave(){
     if(creating||globalSettings||!model?.projects.length||current().folderless||$('projectEditor').hidden||$('libraryPage').hidden)return;
@@ -402,7 +401,14 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('useDetected').onclick=()=>{$('endpoint').value=detected};
   $('copyEndpoint').onclick=()=>action('copyEndpoint',$('endpoint').value.trim());
   $('pairDevice').onclick=()=>action('pairDevice');
-  $('saveConnection').onclick=()=>action('saveConnection',{endpoint:$('endpoint').value.trim(),autoConnect:$('autoConnect').checked});
+  const defaultOn=['autoConnect','rememberWindow','rememberRail','notifyDone','notifyReview','notifyPreview','autoUpdate'];
+  const generalKeys=[...defaultOn,'loginStart','startHidden','closeToTray','minimizeToTray','quietFocus'];
+  $('generalLogs').onclick=()=>action('openLogs');
+  $('generalCheck').onclick=()=>action('release','check');
+  $('generalInstall').onclick=()=>action('release','install');
+  $('resetLayout').onclick=()=>{preferred=0;rememberHeight();sizeList();action('resetLayout')};
+  for(const key of generalKeys)$(key).onchange=()=>action('general',{key,enabled:$(key).checked});
+  $('saveConnection').onclick=()=>action('saveConnection',{endpoint:$('endpoint').value.trim()});
   function logRow(data){
     const row=document.createElement('li');
     row.textContent=(data.project?data.project+' · ':'')+new Date(data.t).toLocaleString()+' · '+(toolLabels[data.reason]||data.reason||data.path||'请求')+' · HTTP '+data.status+' · '+data.ms+' ms';
@@ -564,7 +570,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   const help={
     scan:'选择旁聊，点击确认添加。',
     toggle:'启动时自动连接。所有已关联项目自动可用，各项目独立审批，断开会撤销本次授权。',
-    library:'管理项目、Skills、MCP、Tailscale 连接偏好与日志。',
+    library:'常规、外观、项目、设备、连接、Skills、MCP、日志与更新。',
     add:'自定义项目名称，选择 1 至 10 个文件夹，保存后关联旁聊。',
     projects:'单击切换项目，右键查看详情或删除项目。',
     review:'打开队首请求，稍后处理会保留请求，十分钟后过期。',
@@ -681,6 +687,11 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('releaseNotes').onclick=()=>action('release','notes');
   ipcRenderer.on('update',(_, {kind,data})=>{
     if(kind==='release'){
+      $('generalCheck').disabled=!!(data.busy||data.disabled);
+      $('autoUpdate').disabled=!!data.disabled;
+      $('generalInstall').hidden=!data.available;
+      $('generalRelease').textContent=data.message;
+      $('lastUpdate').textContent=data.lastUpdate||'';
       $('releaseVersion').textContent='当前版本 '+data.current;
       $('releaseMessage').textContent=data.message;
       $('installRelease').hidden=!data.available;
@@ -984,6 +995,8 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
     if(kind==='model'){
       model=data;
+      for(const key of generalKeys)$(key).checked=defaultOn.includes(key)?data[key]!==false:data[key]===true;
+      $('loginStart').disabled=!data.canLoginStart;
       const p=current();
       const key=JSON.stringify([p.key,p.folderless,p.name,p.folders]);
       const projectChanged=editingKey!==key;

@@ -91,17 +91,34 @@ function failure(e,stage){
   if(['ENOSPC','EPERM','EACCES','ENOENT'].includes(e?.code))return stage+'失败（'+e.code+'）。请检查磁盘空间和文件权限。'
   return stage+'失败，请前往版本页面下载。'
 }
-function create(app,win,send,electron=require('electron')){
+function create(app,win,send,electron=require('electron'),occupied=()=>false){
+  const agent=require('./update-agent.cjs')
+  const dir=app.getPath('userData')
+  let lastUpdate='',preferFull=false
   const {dialog,net,shell}=electron
   const current=app.getVersion(),bin=path.dirname(process.execPath)
   const fetcher=(url,opts)=>requestRelease(net,url,opts)
   let busy=false,offer=null,last=0,state={current,message:'尚未检查更新'}
-  const show=(message,props={})=>{state={current,message,...props};send('release',state)}
+  const show=(message,props={})=>{state={current,message,lastUpdate,...props};send('release',state)}
   function ready(reason=''){
     const item=offer.patch||offer.full
     show(reason+'发现 '+offer.version+' · '+(offer.patch?'增量包':'完整包')+' · '+(item.size/1048576).toFixed(2)+' MB',{available:true})
   }
   return async function update(op){
+    if(op==='started'){
+      try{
+        lastUpdate=agent.confirm(dir,current)
+        preferFull=lastUpdate.includes('增量校验失败')
+        if(lastUpdate)state.lastUpdate=lastUpdate
+        if(process.argv.includes('--after-update')){
+          const message=lastUpdate||'已启动版本 '+current
+          if(!lastUpdate)agent.record(dir,message)
+          send('notice',message)
+          if(lastUpdate.includes('未完成'))void dialog.showMessageBox(win,{type:'warning',message:'更新未完成',detail:lastUpdate})
+        }
+      }catch{send('notice','无法读取更新记录。')}
+      return
+    }
     if(op==='show'||busy||(op==='auto'&&Date.now()-last<3600000))return send('release',state)
     if(op==='notes')return shell.openExternal(root+(offer?'tag/v'+offer.version:'latest'))
     busy=true
@@ -113,6 +130,7 @@ function create(app,win,send,electron=require('electron')){
         await receive(await fetcher(root+'latest/download/latest.json',{signal:AbortSignal.timeout(20000)}),65536,b=>chunks.push(b))
         offer=select(JSON.parse(Buffer.concat(chunks).toString().replace(/^\uFEFF/,'')),current)
         if(!offer)return show('已是最新版本')
+        if(preferFull)offer.patch=null
         if(offer.patch){
           show('正在核对本机版本…',{busy:true})
           const digest=await new Promise(resolve=>execFile(path.join(__dirname,'node.exe'),
@@ -122,6 +140,7 @@ function create(app,win,send,electron=require('electron')){
         }
         return ready()
       }
+      if(occupied())return ready('请先完成任务及审批。')
       stage='下载安装包'
       const item=offer.patch||offer.full
       const {response}=await dialog.showMessageBox(win,{type:'question',buttons:['下载并重启','取消'],defaultId:1,cancelId:1,
@@ -134,14 +153,34 @@ function create(app,win,send,electron=require('electron')){
         if(n!==percent){percent=n;show('正在下载 '+n+'%',{busy:true})}
       })
       if(win.isDestroyed())return
+      if(occupied())return ready('有新任务或审批，已暂缓安装。')
       show('校验通过，正在重启…',{busy:true})
       stage='启动安装程序'
-      const child=spawn(file,['/RESTART'],{cwd:temp,detached:true,stdio:'ignore',windowsHide:true})
-      await new Promise((resolve,reject)=>child.once('spawn',resolve).once('error',reject))
-      child.unref();temp=null;win.close()
+      const expected=path.join(process.env.LOCALAPPDATA,'Programs','Muse Connector Release','bin')
+      if(expected.toLowerCase()!==bin.toLowerCase())return ready('安装位置不匹配，请手动更新。')
+      const helper=path.join(dir,'update-worker')
+      fs.mkdirSync(helper,{recursive:true})
+      for(const name of ['node.exe','update-agent.cjs','update-tree.cjs']){
+        fs.copyFileSync(path.join(__dirname,name),path.join(helper,name))
+      }
+      const job={bin,dir,old:current,target:offer.version,file,sha256:item.sha256}
+      const child=spawn(path.join(helper,'node.exe'),[path.join(helper,'update-agent.cjs'),JSON.stringify(job)],
+        {cwd:helper,detached:true,stdio:['ignore','ignore','ignore','ipc'],windowsHide:true})
+      try{
+        await new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>reject(Error('helper timeout')),15000)
+          child.once('message',m=>{clearTimeout(timer);m==='ready'?resolve():reject(Error('helper failed'))})
+          child.once('error',reject);child.once('exit',()=>{clearTimeout(timer);reject(Error('helper stopped'))})
+        })
+        if(win.isDestroyed()||occupied()){child.kill();if(!win.isDestroyed())ready('有任务正在执行，请稍后重试。');return}
+        agent.status(dir,{phase:'installing',old:current,target:offer.version,message:'正在从 '+current+' 升级到 '+offer.version})
+        await new Promise((resolve,reject)=>child.send('install',err=>err?reject(err):resolve()))
+      }catch(e){child.kill();throw e}
+      child.unref();child.channel?.unref();temp=null;win.museInstallingUpdate=true;win.close()
     }catch(e){
       if(offer?.patch&&op==='install'&&stage==='下载安装包'){offer.patch=null;ready(failure(e,stage)+'可改用完整包。')}
       else show(failure(e,stage))
+      try{agent.record(dir,stage+'失败 '+(e.code||e.name||''))}catch{}
     }finally{
       busy=false
       if(temp)await fs.promises.rm(temp,{recursive:true,force:true}).catch(()=>{})
